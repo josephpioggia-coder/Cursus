@@ -8,12 +8,16 @@
 const lettre = /[\p{L}\p{N}_]/u;
 
 /** Version « pliée » (sans accents, sans casse selon les options), de MÊME longueur que `s`. */
+const APOSTROPHES = new Set(["\u2019", "\u2018", "\u02BC", "\u2032", "\u201B"]);
+const GUILLEMETS_DOUBLES = new Set(["\u201C", "\u201D", "\u201F", "\u2033"]);
 export function plier(s, { casse = false, accents = false } = {}) {
   let sortie = "";
   for (const c of String(s)) { // for…of itère par point de code : un caractère hors BMP compte pour 2 unités UTF-16 → on les remplit pareil
     let x = c;
     if (!accents) { const d = c.normalize("NFD")[0]; if (d && d.length === c.length) x = d; }
     if (!casse) { const l = x.toLowerCase(); if (l.length === x.length) x = l; }
+    // Apostrophes et guillemets anglais typographiques = droits (comme Word) : « qu'un » trouve « qu’un » (29/11/2026, un extrait recopié d'un relevé ne se retrouvait pas).
+    if (APOSTROPHES.has(x)) x = "'"; else if (GUILLEMETS_DOUBLES.has(x)) x = '"';
     sortie += x;
   }
   return sortie;
