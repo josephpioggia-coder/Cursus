@@ -1684,6 +1684,7 @@ export default function Editeur({
   const [questionOuverte, setQuestionOuverte] = useState(false);
   const [rechercheOuverte, setRechercheOuverte] = useState(false);
   const [requeteRecherche, setRequeteRecherche] = useState("");
+  const [rechercheSouple, setRechercheSouple] = useState(false); // « voir dans le texte » : extrait retrouvé seulement en ignorant ponctuation et espaces
   const [demandeRecherche, setDemandeRecherche] = useState(0); // +1 à chaque « voir dans le texte » : le panneau repasse sur « Ce chapitre » même s'il était resté sur « Atteindre » ou « Tout le livre »
   const nœudIdVueRef = useRef(nœud?.id);
   nœudIdVueRef.current = nœud?.id;
@@ -2286,15 +2287,23 @@ export default function Editeur({
       const voulu = e.detail?.nœudId;
       if (!requete || !editor) return;
       if (voulu && nœudIdVueRef.current !== voulu) return; // le chapitre voulu n'est pas encore affiché : un envoi suivant s'en charge
-      // L'extrait peut ne pas se retrouver tel quel (texte modifié depuis le relevé, mise en forme) : on essaie ses premiers mots.
-      let choisie = requete;
+      // L'extrait peut ne pas se retrouver tel quel (texte dicté : « qu' il » avec espace après l'apostrophe, « ... » ou « … », guillemets droits ou courbes,
+      // texte modifié depuis le relevé) : 1) tel quel, 2) ses premiers mots, 3) en ignorant ponctuation et espaces (comme dans Word), 4) ses premiers mots ainsi.
+      let choisie = requete, souple = false;
       try {
         const mots = requete.split(/\s+/);
-        for (const n of [mots.length, 8, 5, 3].filter((n) => n > 0 && n <= mots.length)) {
-          const v = mots.slice(0, n).join(" ");
-          if (occurrencesDansDoc(editor.state.doc, v, {}).length) { choisie = v; break; }
-        }
+        const essayer = (opts) => {
+          for (const n of [mots.length, 8, 5, 3].filter((n) => n > 0 && n <= mots.length)) {
+            const v = mots.slice(0, n).join(" ");
+            if (occurrencesDansDoc(editor.state.doc, v, opts).length) return v;
+          }
+          return null;
+        };
+        const v1 = essayer({});
+        if (v1) choisie = v1;
+        else { const v2 = essayer({ ignorerPonct: true, ignorerEsp: true }); if (v2) { choisie = v2; souple = true; } }
       } catch { /* on garde l'extrait entier */ }
+      setRechercheSouple(souple);
       setRequeteRecherche(choisie); setPorteeRecherche("chapitre"); setDemandeRecherche((d) => d + 1); setRechercheOuverte(true);
     };
     window.addEventListener("cursus-chercher", chercher);
@@ -2745,7 +2754,7 @@ export default function Editeur({
       )}
 
       {rechercheOuverte && (
-        <RechercheRemplacement editor={editor} couleur={projetCouleur} lectureSeule={lectureSeule} mobile={mobile} requeteInitiale={requeteRecherche} porteeInitiale={porteeRecherche} demande={demandeRecherche} onAtteindreLigne={atteindreLigne} ligneDePos={ligneDePos} nbLignes={numérosDeLigne.length} noeudId={nœud?.id}
+        <RechercheRemplacement editor={editor} couleur={projetCouleur} lectureSeule={lectureSeule} mobile={mobile} requeteInitiale={requeteRecherche} porteeInitiale={porteeRecherche} demande={demandeRecherche} souple={rechercheSouple} onAtteindreLigne={atteindreLigne} ligneDePos={ligneDePos} nbLignes={numérosDeLigne.length} noeudId={nœud?.id}
           noeuds={aplatirStructure(structureProjet)} onOuvrirNoeud={onOuvrirNoeud} onEcrireNoeud={onEcrireAutreNoeud} onRenommerNoeud={onRenommerNoeud} sauvegarderAvant={sauvegarderAvant} onFermer={() => setRechercheOuverte(false)} />
       )}
 
