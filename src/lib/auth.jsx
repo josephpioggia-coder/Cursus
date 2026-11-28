@@ -21,6 +21,12 @@ export function useAuth() {
   const [user, setUser]           = useState(null);
   const [session, setSession]     = useState(null);
   const [chargement, setChargement] = useState(true);
+  // Retour d'un lien « mot de passe oublié » (28/11/2026) : Supabase connecte la personne avec une session de récupération ; sans cet
+  // indicateur elle entrerait dans l'application SANS avoir choisi de nouveau mot de passe. L'URL (#…type=recovery) est lue d'emblée car
+  // l'événement PASSWORD_RECOVERY peut partir avant que l'écouteur ne soit en place.
+  const [recuperation, setRecuperation] = useState(() => {
+    try { return /(^|[#&])type=recovery(&|$)/.test(window.location.hash || ""); } catch (_e) { return false; }
+  });
 
   useEffect(() => {
     // Récupère la session existante au démarrage
@@ -32,7 +38,8 @@ export function useAuth() {
 
     // Écoute les changements d'état d'authentification
     const { data: { subscription } } = supabase.auth.onAuthStateChange(
-      (_event, session) => {
+      (event, session) => {
+        if (event === "PASSWORD_RECOVERY") setRecuperation(true);
         setSession(session);
         setUser(session?.user ?? null);
         setChargement(false);
@@ -44,7 +51,72 @@ export function useAuth() {
 
   const déconnecter = () => supabase.auth.signOut();
 
-  return { user, session, chargement, déconnecter };
+  const finirRecuperation = () => {
+    setRecuperation(false);
+    try { window.history.replaceState(null, "", window.location.pathname + window.location.search); } catch (_e) { /* sans conséquence */ }
+  };
+
+  return { user, session, chargement, déconnecter, recuperation, finirRecuperation };
+}
+
+// ─── Composant : choisir un nouveau mot de passe (après le lien « mot de passe oublié ») ───────────────────────────────
+
+export function NouveauMotDePasse({ email, onTermine, onAnnuler }) {
+  const [mdp, setMdp] = useState("");
+  const [mdp2, setMdp2] = useState("");
+  const [voir, setVoir] = useState(false);
+  const [chargement, setChargement] = useState(false);
+  const [erreur, setErreur] = useState(null);
+  const [fait, setFait] = useState(false);
+
+  const enregistrer = async () => {
+    if (mdp.length < 8) { setErreur("Le mot de passe doit comporter au moins 8 caractères."); return; }
+    if (mdp !== mdp2) { setErreur("Les deux mots de passe ne sont pas identiques."); return; }
+    setChargement(true); setErreur(null);
+    const { error } = await supabase.auth.updateUser({ password: mdp });
+    setChargement(false);
+    if (error) {
+      const brut = String(error.message || "");
+      setErreur(/different from the old password|same.*password/i.test(brut)
+        ? "Ce mot de passe est le même que l'ancien : choisissez-en un autre."
+        : traduireErreurAuth(brut));
+      return;
+    }
+    setFait(true);
+  };
+
+  const champ = { width: "100%", padding: "9px 12px", border: "0.5px solid #ccc", borderRadius: 8, fontSize: 16, color: "#1a1a1a", background: "#fff", fontFamily: "inherit", outline: "none", boxSizing: "border-box" };
+  return (
+    <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", background: "#f8f8f8", fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif", padding: 16, boxSizing: "border-box" }}>
+      <div style={{ background: "#fff", border: "0.5px solid #e5e5e5", borderRadius: 16, padding: "32px 28px", width: "100%", maxWidth: 380, boxSizing: "border-box" }}>
+        <div style={{ fontSize: 20, fontWeight: 500, color: "#7F77DD", marginBottom: 6 }}>Nouveau mot de passe</div>
+        {fait ? (
+          <>
+            <div style={{ background: "#EAF3DE", borderRadius: 7, padding: "10px 12px", fontSize: 13, color: "#3B6D11", margin: "12px 0 16px", lineHeight: 1.5 }}>
+              Votre mot de passe est enregistré. Vous êtes connecté·e.
+            </div>
+            <button onClick={onTermine} style={{ width: "100%", background: "#7F77DD", color: "#fff", border: "none", borderRadius: 8, padding: 10, fontSize: 14, fontWeight: 500, cursor: "pointer", fontFamily: "inherit" }}>Continuer vers Cursus</button>
+          </>
+        ) : (
+          <div style={{ display: "grid", gap: 12 }}>
+            <div style={{ fontSize: 13, color: "#666", lineHeight: 1.5 }}>Choisissez un nouveau mot de passe{email ? <> pour <b>{email}</b></> : null} (8 caractères minimum).</div>
+            <div style={{ position: "relative" }}>
+              <input type={voir ? "text" : "password"} value={mdp} onChange={(e) => setMdp(e.target.value)} placeholder="Nouveau mot de passe" autoComplete="new-password" autoFocus style={{ ...champ, paddingRight: 38 }} />
+              <button type="button" onClick={() => setVoir((v) => !v)} title={voir ? "Masquer" : "Afficher"}
+                style={{ position: "absolute", right: 8, top: "50%", transform: "translateY(-50%)", background: "none", border: "none", cursor: "pointer", fontSize: 15, padding: 4, color: "#999", lineHeight: 1 }}>{voir ? "🙈" : "👁"}</button>
+            </div>
+            <input type={voir ? "text" : "password"} value={mdp2} onChange={(e) => setMdp2(e.target.value)} onKeyDown={(e) => e.key === "Enter" && enregistrer()} placeholder="Répétez le mot de passe" autoComplete="new-password" style={champ} />
+            {erreur && <div style={{ background: "#FCEBEB", borderRadius: 7, padding: "8px 12px", fontSize: 12, color: "#A32D2D" }}>{erreur}</div>}
+            <button onClick={enregistrer} disabled={chargement || !mdp || !mdp2}
+              style={{ background: chargement ? "#AFA9EC" : "#7F77DD", color: "#fff", border: "none", borderRadius: 8, padding: 10, fontSize: 14, fontWeight: 500, cursor: chargement ? "default" : "pointer", fontFamily: "inherit" }}>
+              {chargement ? "…" : "Enregistrer le mot de passe"}
+            </button>
+            <button type="button" onClick={onAnnuler} style={{ background: "none", border: "none", color: "#999", fontSize: 12, cursor: "pointer", textDecoration: "underline", fontFamily: "inherit", padding: 0 }}>Annuler</button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
 }
 
 // ─── Composant : Page de connexion ────────────────────────────────────────────
@@ -100,11 +172,22 @@ export function PageConnexion({ onDossier = null, onPartenaires = null } = {}) {
       if (!code && !h.get("error")) return;
       setPeutRenvoyer(true);
       setErreur(code === "otp_expired"
-        ? "Le lien de confirmation a expiré ou a déjà été utilisé. Si vous avez déjà cliqué dessus, votre compte est peut-être confirmé : essayez de vous connecter. Sinon, saisissez votre adresse et utilisez « Renvoyer l'e-mail de confirmation »."
+        ? "Le lien reçu par e-mail a expiré ou a déjà été utilisé (il ne sert qu'une fois ; certaines messageries l'« ouvrent » avant vous). Si c'était un lien de confirmation, votre compte est peut-être confirmé : essayez de vous connecter, ou utilisez « Renvoyer l'e-mail de confirmation ». Si c'était un lien de mot de passe, saisissez votre adresse et cliquez de nouveau sur « Mot de passe oublié ? »."
         : (h.get("error_description") || "Le lien de confirmation n'a pas pu être validé.").replace(/\+/g, " "));
       window.history.replaceState(null, "", window.location.pathname + window.location.search);
     } catch (_e) { /* sans conséquence */ }
   }, []);
+
+  // « Mot de passe oublié » (28/11/2026) : e-mail avec un lien qui ramène ici (redirectTo) ; l'écran NouveauMotDePasse prend alors le relais (App.jsx).
+  // Réponse volontairement identique que l'adresse ait un compte ou non (Supabase ne révèle pas quels comptes existent).
+  const motDePasseOublie = async () => {
+    if (!email) { setErreur("Saisissez d'abord votre adresse e-mail, puis cliquez sur « Mot de passe oublié ? »."); setMessage(null); return; }
+    setChargement(true); setErreur(null); setMessage(null);
+    const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: window.location.origin });
+    if (error) setErreur(traduireErreurAuth(error.message));
+    else setMessage("Si cette adresse a un compte, un e-mail vient de lui être envoyé avec un lien pour choisir un nouveau mot de passe. Ouvrez-le dans le navigateur (pas dans l'aperçu de la messagerie) et pensez aux courriers indésirables. Le lien ne sert qu'une fois.");
+    setChargement(false);
+  };
 
   const renvoyerConfirmation = async () => {
     if (!email) { setErreur("Saisissez d'abord votre adresse e-mail."); return; }
@@ -310,6 +393,12 @@ export function PageConnexion({ onDossier = null, onPartenaires = null } = {}) {
             }}>
             {chargement ? "…" : mode === "connexion" ? "Se connecter" : "Créer le compte"}
           </button>
+          {mode === "connexion" && (
+            <button type="button" onClick={motDePasseOublie} disabled={chargement}
+              style={{ background: "none", border: "none", color: "#7F77DD", fontSize: 12, cursor: "pointer", textDecoration: "underline", fontFamily: "inherit", padding: 0 }}>
+              Mot de passe oublié ?
+            </button>
+          )}
           {peutRenvoyer && (
             <button type="button" onClick={renvoyerConfirmation} disabled={chargement || !email}
               style={{ background: "none", border: "none", color: "#7F77DD", fontSize: 12, cursor: email ? "pointer" : "default", textDecoration: "underline", fontFamily: "inherit", padding: 0 }}>
