@@ -64,7 +64,9 @@ export default function RechercheRemplacement({ editor, couleur = "#7F77DD", lec
   const optionsBase = useMemo(() => ({ casse, motEntier, debutMot, finMot, accents, ignorerPonct, ignorerEsp, format }), [casse, motEntier, debutMot, finMot, accents, ignorerPonct, ignorerEsp, format]);
   // Correspondance souple AUTOMATIQUE (29/11/2026) : si la recherche exacte ne trouve rien dans ce chapitre mais que, ponctuation et espaces ignorés, elle trouve,
   // on la fait ainsi (texte dicté : « qu' il », « ... » / « … », guillemets droits ou courbes). Annoncée à côté du compteur ; le chapitre seulement (pas « Tout le livre » à la demande).
-  const [autoSouple, setAutoSouple] = useState(false);
+  const [auto, setAuto] = useState(null); // { q, souple } : requête RÉELLEMENT cherchée (extrait de relevé raccourci) et correspondance souple, ou null = requête telle que saisie
+  const autoSouple = !!auto?.souple;
+  const requeteEff = auto?.q ?? requete;
   const options = useMemo(() => (autoSouple ? { ...optionsBase, ignorerPonct: true, ignorerEsp: true } : optionsBase), [autoSouple, optionsBase]);
   const [formatRemp, setFormatRemp] = useState({}); // mise en forme du remplacement : clé → true (appliquer) | false (retirer)
   const nRemp = formatsRempActifs(formatRemp).length;
@@ -85,14 +87,24 @@ export default function RechercheRemplacement({ editor, couleur = "#7F77DD", lec
     return () => editor.off("transaction", f);
   }, [editor]);
   useEffect(() => {
-    if (!editor || editor.isDestroyed || !requete.trim() || contientJeton(requete) || nFiltres || ignorerPonct || ignorerEsp) { setAutoSouple(false); return; }
+    if (!editor || editor.isDestroyed || !requete.trim() || contientJeton(requete) || nFiltres) { setAuto(null); return; }
     try {
-      const exact = occurrencesDansDoc(editor.state.doc, requete, optionsBase).length;
-      setAutoSouple(!exact && occurrencesDansDoc(editor.state.doc, requete, { ...optionsBase, ignorerPonct: true, ignorerEsp: true }).length > 0);
-    } catch { setAutoSouple(false); }
+      const doc = editor.state.doc, souples = { ...optionsBase, ignorerPonct: true, ignorerEsp: true };
+      // Candidats : la requête telle quelle ; puis, si elle ressemble à un extrait de relevé (« … » autour des morceaux, « […] » entre deux morceaux), son premier morceau et ses premiers mots.
+      const premier = requete.split(/\[\s*(?:…|\.\.\.)\s*\]/)[0].replace(/^[\s«»"“”]+|[\s«»"“”]+$/g, "");
+      const mots = premier.split(/\s+/).filter(Boolean);
+      const candidats = [requete, premier, mots.slice(0, 8).join(" "), mots.slice(0, 5).join(" ")].filter((c, k, a) => c && a.indexOf(c) === k);
+      let choix = null;
+      for (const c of candidats) {
+        if (occurrencesDansDoc(doc, c, optionsBase).length) { choix = { q: c, souple: false }; break; }
+        if (occurrencesDansDoc(doc, c, souples).length) { choix = { q: c, souple: true }; break; }
+      }
+      // Rien : on garde la requête saisie (« Aucun résultat »). Avec un résultat exact sur la requête saisie, rien à changer.
+      setAuto(!choix || (choix.q === requete && !choix.souple) ? null : choix);
+    } catch { setAuto(null); }
   }); // à chaque rendu : le chapitre peut changer sous la requête (le calcul est borné à ce chapitre)
   // Surlignage : suit la requête et les options ; effacé à la fermeture.
-  useEffect(() => { if (editor) majRecherche(editor, requete, options, 0); setLivre(null); setConfirmer(false); setAnnulable(false); }, [editor, requete, options]);
+  useEffect(() => { if (editor) majRecherche(editor, requeteEff, options, 0); setLivre(null); setConfirmer(false); setAnnulable(false); }, [editor, requeteEff, options]);
   useEffect(() => () => { try { if (editor && !editor.isDestroyed) majRecherche(editor, "", {}); } catch { /* éditeur déjà fermé */ } }, [editor]);
 
   const e = etatRecherche(editor);
@@ -323,7 +335,7 @@ export default function RechercheRemplacement({ editor, couleur = "#7F77DD", lec
             <button type="button" style={bouton()} onClick={precedent} disabled={!total} aria-label="Occurrence précédente">◀</button>
             <button type="button" style={bouton()} onClick={suivant} disabled={!total} aria-label="Occurrence suivante">▶</button>
             <span style={{ fontSize: 12, color: "#555", minWidth: 70 }}>{!requete && !nFiltres ? "" : total ? `${courant + 1} / ${total}` : "Aucun résultat"}</span>
-            {(autoSouple || (ignorerPonct && ignorerEsp)) && total > 0 && <span style={{ fontSize: 11, color: "#7a6a2a" }} title="Boutons « Ignorer la ponctuation » et « Ignorer les espaces » (Plus >>)">ponctuation et espaces ignorés</span>}
+            {(autoSouple || requeteEff !== requete || (ignorerPonct && ignorerEsp)) && total > 0 && <span style={{ fontSize: 11, color: "#7a6a2a" }} title="Boutons « Ignorer la ponctuation » et « Ignorer les espaces » (Plus >>)">{requeteEff !== requete ? "début de l'extrait" : "ponctuation et espaces ignorés"}{requeteEff !== requete && autoSouple ? ", ponctuation et espaces ignorés" : ""}</span>}
             <span style={{ flex: 1 }} />
             <button type="button" style={bouton()} onClick={remplacerCourante} disabled={lectureSeule || !total || !peutRemplacer} title={!peutRemplacer ? "Cochez une mise en forme à appliquer (Plus >>) ou saisissez un texte cherché" : undefined}>Remplacer</button>
             <button type="button" style={{ ...bouton(), background: total && !lectureSeule && peutRemplacer ? couleur : "#eee", color: total && !lectureSeule && peutRemplacer ? "#fff" : "#999" }} onClick={toutRemplacerChapitre} disabled={lectureSeule || !total || !peutRemplacer}>Tout remplacer</button>
