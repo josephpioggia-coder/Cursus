@@ -98,9 +98,17 @@ export function trouver(texte, requete, options = {}) {
   const debutOk = (i) => i === 0 || !lettre.test(t[i - 1]);
   const finOk = (fin) => fin >= t.length || !lettre.test(t[fin]);
   const ok = (i, fin) => (!(options.motEntier || options.debutMot) || debutOk(i)) && (!(options.motEntier || options.finMot) || finOk(fin));
-  if (contientJeton(q)) {
+  // Espaces souples (29/11/2026) : une suite d'espaces de la requête trouve n'importe quelle suite d'espaces, d'insécables ou de sauts de ligne du texte
+  // (un extrait copié d'un relevé n'avait qu'une espace là où le chapitre a un saut de ligne, ou un insécable devant « : »). Mots séparés par un blanc seulement.
+  const souple = !contientJeton(q) && /[^\s\u00A0\u202F][\s\u00A0\u202F]+[^\s\u00A0\u202F]/u.test(q);
+  if (contientJeton(q) || souple) {
     let re;
-    try { re = new RegExp(sourceRegex(q, options), "gu"); } catch { return []; }
+    try {
+      const src = souple
+        ? q.split(/([\s\u00A0\u202F]+)/u).map((x, k) => (k % 2 ? "[\\s\\u00A0\\u202F]+" : echapper(plier(x, options)))).join("")
+        : sourceRegex(q, options);
+      re = new RegExp(src, "gu");
+    } catch { return []; }
     let m;
     while ((m = re.exec(t)) !== null) {
       if (!m[0].length) { re.lastIndex += 1; continue; }
