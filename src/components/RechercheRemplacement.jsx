@@ -5,8 +5,8 @@
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "../lib/supabase.js";
-import { chercherDansHtml, chercherDansTitre, remplacerDansHtml, remplacerTout, jetonsNonPris } from "../lib/rechercheTexte.js";
-import { FILTRES_FORMAT, FORMATS_REMPLACEMENT, formatsRempActifs, filtresActifs, etatRecherche, majRecherche, allerA, remplacerUne, remplacerToutes, ciblesDe, atteindreCible, placerAuCaractere } from "../lib/rechercheEditeur.js";
+import { chercherDansHtml, chercherDansTitre, remplacerDansHtml, remplacerTout, jetonsNonPris, contientJeton } from "../lib/rechercheTexte.js";
+import { FILTRES_FORMAT, FORMATS_REMPLACEMENT, formatsRempActifs, filtresActifs, etatRecherche, occurrencesDansDoc, majRecherche, allerA, remplacerUne, remplacerToutes, ciblesDe, atteindreCible, placerAuCaractere } from "../lib/rechercheEditeur.js";
 
 const champ = { width: "100%", boxSizing: "border-box", border: "0.5px solid #bbb", borderRadius: 7, padding: "6px 8px", fontSize: 13, fontFamily: "inherit", background: "#fff", color: "#1a1a1a" };
 const bouton = (actif = false) => ({ fontSize: 12, border: "0.5px solid #ccc", background: actif ? "#EEEDFE" : "#fff", color: actif ? "#534AB7" : "#333", borderRadius: 6, padding: "4px 8px", cursor: "pointer", fontFamily: "inherit" });
@@ -15,7 +15,7 @@ const SPECIAUX_RECHERCHE = [["^s", "Espace insécable"], ["^t", "Tabulation"], [
 const SPECIAUX_REMPLACEMENT = [["^s", "Espace insécable"], ["^t", "Tabulation"], ["^l", "Saut de ligne"], ["^&", "Le texte trouvé"], ["^^", "Un accent circonflexe « ^ »"]];
 const compterMots = (html) => (html || "").replace(/<[^>]*>/g, " ").split(/\s+/).filter(Boolean).length;
 
-export default function RechercheRemplacement({ editor, couleur = "#7F77DD", lectureSeule = false, mobile = false, requeteInitiale = "", porteeInitiale = "chapitre", demande = 0, onAtteindreLigne, ligneDePos, nbLignes = 0, noeudId, noeuds = [], onOuvrirNoeud, onEcrireNoeud, onRenommerNoeud, sauvegarderAvant, onFermer }) {
+export default function RechercheRemplacement({ editor, couleur = "#7F77DD", lectureSeule = false, mobile = false, requeteInitiale = "", porteeInitiale = "chapitre", demande = 0, souple = false, onAtteindreLigne, ligneDePos, nbLignes = 0, noeudId, noeuds = [], onOuvrirNoeud, onEcrireNoeud, onRenommerNoeud, sauvegarderAvant, onFermer }) {
   const [requete, setRequete] = useState(requeteInitiale);
   // Panneau déjà ouvert et nouvelle demande venue d'ailleurs (« voir dans le texte » d'un relevé « Interroger le livre ») : la requête suit.
   useEffect(() => { if (requeteInitiale) setRequete(requeteInitiale); }, [requeteInitiale]);
@@ -26,7 +26,7 @@ export default function RechercheRemplacement({ editor, couleur = "#7F77DD", lec
   const [finMot, setFinMot] = useState(false);
   const [accents, setAccents] = useState(false);
   const [portee, setPortee] = useState(porteeInitiale);
-  useEffect(() => { if (demande) setPortee(porteeInitiale); }, [demande]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (demande) { setPortee(porteeInitiale); setIgnorerPonct(!!souple); setIgnorerEsp(!!souple); } }, [demande]); // eslint-disable-line react-hooks/exhaustive-deps
   // « Atteindre » (Ctrl+G)
   const [cible, setCible] = useState("titre"); // titre | intertitre | ligne | paragraphe | page | note | image
   const [saisieCible, setSaisieCible] = useState("");
@@ -61,7 +61,11 @@ export default function RechercheRemplacement({ editor, couleur = "#7F77DD", lec
   const [ignorerEsp, setIgnorerEsp] = useState(false);
   const [format, setFormat] = useState({}); // filtres de mise en forme (gras, italique…) — ce chapitre seulement
   const nFiltres = filtresActifs({ format }).length;
-  const options = useMemo(() => ({ casse, motEntier, debutMot, finMot, accents, ignorerPonct, ignorerEsp, format }), [casse, motEntier, debutMot, finMot, accents, ignorerPonct, ignorerEsp, format]);
+  const optionsBase = useMemo(() => ({ casse, motEntier, debutMot, finMot, accents, ignorerPonct, ignorerEsp, format }), [casse, motEntier, debutMot, finMot, accents, ignorerPonct, ignorerEsp, format]);
+  // Correspondance souple AUTOMATIQUE (29/11/2026) : si la recherche exacte ne trouve rien dans ce chapitre mais que, ponctuation et espaces ignorés, elle trouve,
+  // on la fait ainsi (texte dicté : « qu' il », « ... » / « … », guillemets droits ou courbes). Annoncée à côté du compteur ; le chapitre seulement (pas « Tout le livre » à la demande).
+  const [autoSouple, setAutoSouple] = useState(false);
+  const options = useMemo(() => (autoSouple ? { ...optionsBase, ignorerPonct: true, ignorerEsp: true } : optionsBase), [autoSouple, optionsBase]);
   const [formatRemp, setFormatRemp] = useState({}); // mise en forme du remplacement : clé → true (appliquer) | false (retirer)
   const nRemp = formatsRempActifs(formatRemp).length;
   const peutRemplacer = !!requete || nRemp > 0; // sans texte cherché, il faut au moins une mise en forme à appliquer / retirer
@@ -80,6 +84,13 @@ export default function RechercheRemplacement({ editor, couleur = "#7F77DD", lec
     editor.on("transaction", f);
     return () => editor.off("transaction", f);
   }, [editor]);
+  useEffect(() => {
+    if (!editor || editor.isDestroyed || !requete.trim() || contientJeton(requete) || nFiltres || ignorerPonct || ignorerEsp) { setAutoSouple(false); return; }
+    try {
+      const exact = occurrencesDansDoc(editor.state.doc, requete, optionsBase).length;
+      setAutoSouple(!exact && occurrencesDansDoc(editor.state.doc, requete, { ...optionsBase, ignorerPonct: true, ignorerEsp: true }).length > 0);
+    } catch { setAutoSouple(false); }
+  }); // à chaque rendu : le chapitre peut changer sous la requête (le calcul est borné à ce chapitre)
   // Surlignage : suit la requête et les options ; effacé à la fermeture.
   useEffect(() => { if (editor) majRecherche(editor, requete, options, 0); setLivre(null); setConfirmer(false); setAnnulable(false); }, [editor, requete, options]);
   useEffect(() => () => { try { if (editor && !editor.isDestroyed) majRecherche(editor, "", {}); } catch { /* éditeur déjà fermé */ } }, [editor]);
@@ -312,6 +323,7 @@ export default function RechercheRemplacement({ editor, couleur = "#7F77DD", lec
             <button type="button" style={bouton()} onClick={precedent} disabled={!total} aria-label="Occurrence précédente">◀</button>
             <button type="button" style={bouton()} onClick={suivant} disabled={!total} aria-label="Occurrence suivante">▶</button>
             <span style={{ fontSize: 12, color: "#555", minWidth: 70 }}>{!requete && !nFiltres ? "" : total ? `${courant + 1} / ${total}` : "Aucun résultat"}</span>
+            {(autoSouple || (ignorerPonct && ignorerEsp)) && total > 0 && <span style={{ fontSize: 11, color: "#7a6a2a" }} title="Boutons « Ignorer la ponctuation » et « Ignorer les espaces » (Plus >>)">ponctuation et espaces ignorés</span>}
             <span style={{ flex: 1 }} />
             <button type="button" style={bouton()} onClick={remplacerCourante} disabled={lectureSeule || !total || !peutRemplacer} title={!peutRemplacer ? "Cochez une mise en forme à appliquer (Plus >>) ou saisissez un texte cherché" : undefined}>Remplacer</button>
             <button type="button" style={{ ...bouton(), background: total && !lectureSeule && peutRemplacer ? couleur : "#eee", color: total && !lectureSeule && peutRemplacer ? "#fff" : "#999" }} onClick={toutRemplacerChapitre} disabled={lectureSeule || !total || !peutRemplacer}>Tout remplacer</button>
