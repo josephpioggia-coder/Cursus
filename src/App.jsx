@@ -29,7 +29,7 @@
 import InstallerCursus from "./components/InstallerCursus.jsx";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { useAuth } from "./lib/auth.jsx";
+import { useAuth, NouveauMotDePasse } from "./lib/auth.jsx";
 import EntreePublique from "./components/Accueil.jsx";
 import { projetsAPI, nœudsAPI, abonnementsAPI, stylesProjetAPI } from "./lib/api.js";
 import { supabase } from "./lib/supabase.js";
@@ -1728,7 +1728,7 @@ try { localStorage.removeItem("cursus_espace"); } catch { /* idem */ }
 
 export default function App() {
   const { t } = useTranslation("common");
-  const { user, chargement: authChargement, déconnecter } = useAuth();
+  const { user, chargement: authChargement, déconnecter, recuperation, finirRecuperation } = useAuth();
   // Choix d'espace (CursEdit / CursAudit, chantier 2) — CORRECTIF 07/09/2026 :
   // était en sessionStorage ("on redemande à chaque nouvelle connexion"),
   // mais signalé par l'auteur du projet comme une vraie gêne : se
@@ -1776,6 +1776,8 @@ export default function App() {
       {t("chargement")}
     </div>
   );
+  // 28/11/2026 — lien « mot de passe oublié » : choisir le nouveau mot de passe AVANT d'entrer dans l'application.
+  if (recuperation && user) return <NouveauMotDePasse email={user.email} onTermine={finirRecuperation} onAnnuler={() => { finirRecuperation(); déconnecter(); }} />;
   if (!user) return <EntreePublique />;
   // 07/09/2026 — "Rejoindre l'offre de lancement" ouvre désormais
   // PageLancement depuis EcranChoixEspace elle-même (autonome, comme
