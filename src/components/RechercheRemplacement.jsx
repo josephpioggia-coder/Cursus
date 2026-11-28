@@ -15,7 +15,7 @@ const SPECIAUX_RECHERCHE = [["^s", "Espace insécable"], ["^t", "Tabulation"], [
 const SPECIAUX_REMPLACEMENT = [["^s", "Espace insécable"], ["^t", "Tabulation"], ["^l", "Saut de ligne"], ["^&", "Le texte trouvé"], ["^^", "Un accent circonflexe « ^ »"]];
 const compterMots = (html) => (html || "").replace(/<[^>]*>/g, " ").split(/\s+/).filter(Boolean).length;
 
-export default function RechercheRemplacement({ editor, couleur = "#7F77DD", lectureSeule = false, mobile = false, requeteInitiale = "", porteeInitiale = "chapitre", onAtteindreLigne, ligneDePos, nbLignes = 0, noeudId, noeuds = [], onOuvrirNoeud, onEcrireNoeud, onRenommerNoeud, sauvegarderAvant, onFermer }) {
+export default function RechercheRemplacement({ editor, couleur = "#7F77DD", lectureSeule = false, mobile = false, requeteInitiale = "", porteeInitiale = "chapitre", demande = 0, onAtteindreLigne, ligneDePos, nbLignes = 0, noeudId, noeuds = [], onOuvrirNoeud, onEcrireNoeud, onRenommerNoeud, sauvegarderAvant, onFermer }) {
   const [requete, setRequete] = useState(requeteInitiale);
   // Panneau déjà ouvert et nouvelle demande venue d'ailleurs (« voir dans le texte » d'un relevé « Interroger le livre ») : la requête suit.
   useEffect(() => { if (requeteInitiale) setRequete(requeteInitiale); }, [requeteInitiale]);
@@ -26,6 +26,7 @@ export default function RechercheRemplacement({ editor, couleur = "#7F77DD", lec
   const [finMot, setFinMot] = useState(false);
   const [accents, setAccents] = useState(false);
   const [portee, setPortee] = useState(porteeInitiale);
+  useEffect(() => { if (demande) setPortee(porteeInitiale); }, [demande]); // eslint-disable-line react-hooks/exhaustive-deps
   // « Atteindre » (Ctrl+G)
   const [cible, setCible] = useState("titre"); // titre | intertitre | ligne | paragraphe | page | note | image
   const [saisieCible, setSaisieCible] = useState("");

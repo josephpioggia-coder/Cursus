@@ -63,7 +63,7 @@ import ProfilLisibilite from "./ProfilLisibilite.jsx";
 import RubanEditeur from "./RubanEditeur.jsx";
 import QuestionRapide from "./QuestionRapide.jsx";
 import RechercheRemplacement from "./RechercheRemplacement.jsx";
-import { RechercheDansTexte } from "../lib/rechercheEditeur.js";
+import { RechercheDansTexte, occurrencesDansDoc } from "../lib/rechercheEditeur.js";
 import { aplatirStructure } from "../lib/rechercheTexte.js";
 import EntetesPages from "./EntetesPages.jsx";
 import StatistiquesTexte from "./StatistiquesTexte.jsx";
@@ -1684,6 +1684,9 @@ export default function Editeur({
   const [questionOuverte, setQuestionOuverte] = useState(false);
   const [rechercheOuverte, setRechercheOuverte] = useState(false);
   const [requeteRecherche, setRequeteRecherche] = useState("");
+  const [demandeRecherche, setDemandeRecherche] = useState(0); // +1 à chaque « voir dans le texte » : le panneau repasse sur « Ce chapitre » même s'il était resté sur « Atteindre » ou « Tout le livre »
+  const nœudIdVueRef = useRef(nœud?.id);
+  nœudIdVueRef.current = nœud?.id;
   const [selectionQuestion, setSelectionQuestion] = useState("");
   const [voirHistorique, setVoirHistorique] = useState(false);
   const [texteCopié, setTexteCopié] = useState(false);
@@ -2280,8 +2283,19 @@ export default function Editeur({
   useEffect(() => {
     const chercher = (e) => {
       const requete = String(e.detail?.requete || "").trim();
+      const voulu = e.detail?.nœudId;
       if (!requete || !editor) return;
-      setRequeteRecherche(requete); setPorteeRecherche("chapitre"); setRechercheOuverte(true);
+      if (voulu && nœudIdVueRef.current !== voulu) return; // le chapitre voulu n'est pas encore affiché : un envoi suivant s'en charge
+      // L'extrait peut ne pas se retrouver tel quel (texte modifié depuis le relevé, mise en forme) : on essaie ses premiers mots.
+      let choisie = requete;
+      try {
+        const mots = requete.split(/\s+/);
+        for (const n of [mots.length, 8, 5, 3].filter((n) => n > 0 && n <= mots.length)) {
+          const v = mots.slice(0, n).join(" ");
+          if (occurrencesDansDoc(editor.state.doc, v, {}).length) { choisie = v; break; }
+        }
+      } catch { /* on garde l'extrait entier */ }
+      setRequeteRecherche(choisie); setPorteeRecherche("chapitre"); setDemandeRecherche((d) => d + 1); setRechercheOuverte(true);
     };
     window.addEventListener("cursus-chercher", chercher);
     return () => window.removeEventListener("cursus-chercher", chercher);
@@ -2731,7 +2745,7 @@ export default function Editeur({
       )}
 
       {rechercheOuverte && (
-        <RechercheRemplacement editor={editor} couleur={projetCouleur} lectureSeule={lectureSeule} mobile={mobile} requeteInitiale={requeteRecherche} porteeInitiale={porteeRecherche} onAtteindreLigne={atteindreLigne} ligneDePos={ligneDePos} nbLignes={numérosDeLigne.length} noeudId={nœud?.id}
+        <RechercheRemplacement editor={editor} couleur={projetCouleur} lectureSeule={lectureSeule} mobile={mobile} requeteInitiale={requeteRecherche} porteeInitiale={porteeRecherche} demande={demandeRecherche} onAtteindreLigne={atteindreLigne} ligneDePos={ligneDePos} nbLignes={numérosDeLigne.length} noeudId={nœud?.id}
           noeuds={aplatirStructure(structureProjet)} onOuvrirNoeud={onOuvrirNoeud} onEcrireNoeud={onEcrireAutreNoeud} onRenommerNoeud={onRenommerNoeud} sauvegarderAvant={sauvegarderAvant} onFermer={() => setRechercheOuverte(false)} />
       )}
 

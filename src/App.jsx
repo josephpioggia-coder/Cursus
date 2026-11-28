@@ -2210,7 +2210,7 @@ function AppConnectée({ user, déconnecter, espaceActif, onChangerEspace }) {
   // L'éditeur peut se remonter après le changement de chapitre : l'événement est donc envoyé deux fois (l'ouverture du panneau est idempotente).
   const ouvrirPassage = (nœudId, requete) => {
     setNœudActifId(nœudId);
-    for (const délai of [350, 1300]) setTimeout(() => window.dispatchEvent(new CustomEvent("cursus-chercher", { detail: { requete } })), délai);
+    for (const délai of [350, 1300, 2600]) setTimeout(() => window.dispatchEvent(new CustomEvent("cursus-chercher", { detail: { requete, nœudId } })), délai);
   };
 
   const ouvrirÉditeur = (projetId, nœudId, depuisAuditId) => {
