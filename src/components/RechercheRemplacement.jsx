@@ -15,7 +15,14 @@ const SPECIAUX_RECHERCHE = [["^s", "Espace insécable"], ["^t", "Tabulation"], [
 const SPECIAUX_REMPLACEMENT = [["^s", "Espace insécable"], ["^t", "Tabulation"], ["^l", "Saut de ligne"], ["^&", "Le texte trouvé"], ["^^", "Un accent circonflexe « ^ »"]];
 const compterMots = (html) => (html || "").replace(/<[^>]*>/g, " ").split(/\s+/).filter(Boolean).length;
 
-export default function RechercheRemplacement({ editor, couleur = "#7F77DD", lectureSeule = false, mobile = false, requeteInitiale = "", porteeInitiale = "chapitre", demande = 0, souple = false, onAtteindreLigne, ligneDePos, nbLignes = 0, noeudId, noeuds = [], onOuvrirNoeud, onEcrireNoeud, onRenommerNoeud, sauvegarderAvant, onFermer }) {
+/** Requêtes à essayer pour une saisie qui ressemble à un extrait de relevé : telle quelle, son premier morceau (avant « […] », sans « » de bord), ses 8 puis 5 premiers mots. */
+function candidatsDeRequete(requete) {
+  const premier = requete.split(/\[\s*(?:…|\.\.\.)\s*\]/)[0].replace(/^[\s«»"“”]+|[\s«»"“”]+$/g, "");
+  const mots = premier.split(/\s+/).filter(Boolean);
+  return [requete, premier, mots.slice(0, 8).join(" "), mots.slice(0, 5).join(" ")].filter((c, k, a) => c && a.indexOf(c) === k);
+}
+
+export default function RechercheRemplacement({ editor, couleur = "#7F77DD", lectureSeule = false, mobile = false, requeteInitiale = "", porteeInitiale = "chapitre", demande = 0, souple = null, onAtteindreLigne, ligneDePos, nbLignes = 0, noeudId, noeuds = [], onOuvrirNoeud, onEcrireNoeud, onRenommerNoeud, sauvegarderAvant, onFermer }) {
   const [requete, setRequete] = useState(requeteInitiale);
   // Panneau déjà ouvert et nouvelle demande venue d'ailleurs (« voir dans le texte » d'un relevé « Interroger le livre ») : la requête suit.
   useEffect(() => { if (requeteInitiale) setRequete(requeteInitiale); }, [requeteInitiale]);
@@ -26,7 +33,7 @@ export default function RechercheRemplacement({ editor, couleur = "#7F77DD", lec
   const [finMot, setFinMot] = useState(false);
   const [accents, setAccents] = useState(false);
   const [portee, setPortee] = useState(porteeInitiale);
-  useEffect(() => { if (demande) { setPortee(porteeInitiale); setIgnorerPonct(!!souple); setIgnorerEsp(!!souple); } }, [demande]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (demande) { setPortee(porteeInitiale); if (souple !== null) { setIgnorerPonct(!!souple); setIgnorerEsp(!!souple); } } }, [demande]); // eslint-disable-line react-hooks/exhaustive-deps
   // « Atteindre » (Ctrl+G)
   const [cible, setCible] = useState("titre"); // titre | intertitre | ligne | paragraphe | page | note | image
   const [saisieCible, setSaisieCible] = useState("");
@@ -87,21 +94,20 @@ export default function RechercheRemplacement({ editor, couleur = "#7F77DD", lec
     return () => editor.off("transaction", f);
   }, [editor]);
   useEffect(() => {
-    if (!editor || editor.isDestroyed || !requete.trim() || contientJeton(requete) || nFiltres) { setAuto(null); return; }
+    if (!editor || editor.isDestroyed || !requete.trim() || contientJeton(requete) || nFiltres) { setAuto((a) => (a === null ? a : null)); return; }
     try {
       const doc = editor.state.doc, souples = { ...optionsBase, ignorerPonct: true, ignorerEsp: true };
-      // Candidats : la requête telle quelle ; puis, si elle ressemble à un extrait de relevé (« … » autour des morceaux, « […] » entre deux morceaux), son premier morceau et ses premiers mots.
-      const premier = requete.split(/\[\s*(?:…|\.\.\.)\s*\]/)[0].replace(/^[\s«»"“”]+|[\s«»"“”]+$/g, "");
-      const mots = premier.split(/\s+/).filter(Boolean);
-      const candidats = [requete, premier, mots.slice(0, 8).join(" "), mots.slice(0, 5).join(" ")].filter((c, k, a) => c && a.indexOf(c) === k);
+      const candidats = candidatsDeRequete(requete);
       let choix = null;
       for (const c of candidats) {
         if (occurrencesDansDoc(doc, c, optionsBase).length) { choix = { q: c, souple: false }; break; }
         if (occurrencesDansDoc(doc, c, souples).length) { choix = { q: c, souple: true }; break; }
       }
       // Rien : on garde la requête saisie (« Aucun résultat »). Avec un résultat exact sur la requête saisie, rien à changer.
-      setAuto(!choix || (choix.q === requete && !choix.souple) ? null : choix);
-    } catch { setAuto(null); }
+      const neuf = !choix || (choix.q === requete && !choix.souple) ? null : choix;
+      // Même valeur = même état : sinon un nouvel objet à chaque rendu relancerait cet effet sans fin (« Maximum update depth exceeded »).
+      setAuto((ancien) => ((ancien?.q ?? null) === (neuf?.q ?? null) && !!ancien?.souple === !!neuf?.souple ? ancien : neuf));
+    } catch { setAuto((a) => (a === null ? a : null)); }
   }); // à chaque rendu : le chapitre peut changer sous la requête (le calcul est borné à ce chapitre)
   // Surlignage : suit la requête et les options ; effacé à la fermeture.
   useEffect(() => { if (editor) majRecherche(editor, requeteEff, options, 0); setLivre(null); setConfirmer(false); setAnnulable(false); }, [editor, requeteEff, options]);
@@ -159,19 +165,33 @@ export default function RechercheRemplacement({ editor, couleur = "#7F77DD", lec
   };
 
   const listeNoeuds = () => noeuds.filter((n) => horsCorps || n.zone === "corps");
+  const [livreAuto, setLivreAuto] = useState(null); // { q, souple } : « Tout le livre » a dû assouplir la requête (rien d'exact) ; « Tout remplacer dans le livre » est alors désactivé
   const chercherLivre = () => {
     setMessage("");
     // Pages ESTIMÉES (Cursus n'a pas de pagination réelle) : ~1 800 caractères par page, chapitres mis bout à bout.
-    let cumul = 0;
-    const tous = listeNoeuds().map((n) => {
-      const html = n.id === noeudId && editor ? editor.getHTML() : n.texte;
-      const t = nFiltres ? { n: 0, extrait: null } : chercherDansTitre(n.titre, requete, options);
-      const longueur = (html || "").replace(/<[^>]+>/g, "").length;
-      const debut = Math.floor(cumul / 1800) + 1;
-      cumul += longueur;
-      const fin = Math.max(debut, Math.ceil(cumul / 1800));
-      return { id: n.id, titre: n.titre, profondeur: n.profondeur || 0, debut, fin, ...chercherDansHtml(html, requete, options), nTitre: t.n, extraitTitre: t.extrait };
-    });
+    const calcul = (q, opts) => {
+      let cumul = 0;
+      return listeNoeuds().map((n) => {
+        const html = n.id === noeudId && editor ? editor.getHTML() : n.texte;
+        const t = nFiltres ? { n: 0, extrait: null } : chercherDansTitre(n.titre, q, opts);
+        const longueur = (html || "").replace(/<[^>]+>/g, "").length;
+        const debut = Math.floor(cumul / 1800) + 1;
+        cumul += longueur;
+        const fin = Math.max(debut, Math.ceil(cumul / 1800));
+        return { id: n.id, titre: n.titre, profondeur: n.profondeur || 0, debut, fin, ...chercherDansHtml(html, q, opts), nTitre: t.n, extraitTitre: t.extrait };
+      });
+    };
+    const trouve = (t) => t.some((r) => r.n + r.nTitre > 0);
+    let tous = calcul(requete, options), auto = null;
+    // Rien d'exact : même assouplissement automatique que « Ce chapitre » (ponctuation et espaces ignorés, premier morceau d'un extrait de relevé).
+    if (!trouve(tous) && requete.trim() && !contientJeton(requete) && !nFiltres) {
+      const souples = { ...options, ignorerPonct: true, ignorerEsp: true };
+      for (const c of candidatsDeRequete(requete)) {
+        if (c !== requete) { const t = calcul(c, options); if (trouve(t)) { tous = t; auto = { q: c, souple: false }; break; } }
+        const t2 = calcul(c, souples); if (trouve(t2)) { tous = t2; auto = { q: c, souple: true }; break; }
+      }
+    }
+    setLivreAuto(auto);
     setPlan(tous);
     const res = tous.filter((r) => r.n + r.nTitre > 0);
     setLivre(res); setConfirmer(false);
@@ -186,6 +206,7 @@ export default function RechercheRemplacement({ editor, couleur = "#7F77DD", lec
   };
   const toutRemplacerLivre = async () => {
     if (lectureSeule || !livre?.length) return;
+    if (livreAuto) { setMessage("⚠ Ces résultats viennent d'une correspondance assouplie : « Tout remplacer dans le livre » est désactivé. Tapez le texte exact (ou cochez vous-même les options « Ignorer… ») pour remplacer."); return; }
     setOccupe(true); setMessage("");
     let n = 0, nTitres = 0, aLaMain = 0; const echecs = []; const modifies = new Set();
     const libelle = `Avant remplacement « ${requete.slice(0, 30)} » → « ${remplacement.slice(0, 30)} »`;
@@ -369,6 +390,7 @@ export default function RechercheRemplacement({ editor, couleur = "#7F77DD", lec
           <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
             <button type="button" style={{ ...bouton(), background: requete || nFiltres ? couleur : "#eee", color: requete || nFiltres ? "#fff" : "#999" }} onClick={chercherLivre} disabled={!requete && !nFiltres}>Chercher dans le livre</button>
             <span style={{ fontSize: 12, color: "#555" }}>{livre ? (livre.length ? <b>{totalLivre} résultat{totalLivre > 1 ? "s" : ""} <span style={{ fontWeight: 400 }}>· {livre.length} chapitre{livre.length > 1 ? "s" : ""}</span></b> : "Aucun résultat") : ""}</span>
+            {livre?.length > 0 && livreAuto && <span style={{ fontSize: 11, color: "#7a6a2a" }}>{livreAuto.q !== requete ? "début de l'extrait" : ""}{livreAuto.q !== requete && livreAuto.souple ? ", " : ""}{livreAuto.souple ? "ponctuation et espaces ignorés" : ""}</span>}
           </div>
           {livre?.length > 0 && !lectureSeule && !confirmer && !nFiltres && <button type="button" style={bouton()} onClick={() => setConfirmer(true)}>Tout remplacer dans le livre…</button>}
           {confirmer && (
