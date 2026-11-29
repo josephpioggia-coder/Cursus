@@ -35,7 +35,7 @@
 
 import { useEditor, EditorContent, ReactNodeViewRenderer, NodeViewWrapper } from "@tiptap/react";
 import { Node, mergeAttributes } from "@tiptap/core";
-import { TextSelection } from "@tiptap/pm/state";
+import { TextSelection, EditorState } from "@tiptap/pm/state";
 import StarterKit from "@tiptap/starter-kit";
 import Typography from "@tiptap/extension-typography";
 import Placeholder from "@tiptap/extension-placeholder";
@@ -63,7 +63,7 @@ import ProfilLisibilite from "./ProfilLisibilite.jsx";
 import RubanEditeur from "./RubanEditeur.jsx";
 import QuestionRapide from "./QuestionRapide.jsx";
 import RechercheRemplacement from "./RechercheRemplacement.jsx";
-import { RechercheDansTexte, occurrencesDansDoc } from "../lib/rechercheEditeur.js";
+import { RechercheDansTexte, occurrencesDansDoc, etatRecherche, majRecherche } from "../lib/rechercheEditeur.js";
 import { aplatirStructure } from "../lib/rechercheTexte.js";
 import EntetesPages from "./EntetesPages.jsx";
 import StatistiquesTexte from "./StatistiquesTexte.jsx";
@@ -1684,7 +1684,7 @@ export default function Editeur({
   const [questionOuverte, setQuestionOuverte] = useState(false);
   const [rechercheOuverte, setRechercheOuverte] = useState(false);
   const [requeteRecherche, setRequeteRecherche] = useState("");
-  const [rechercheSouple, setRechercheSouple] = useState(false); // « voir dans le texte » : extrait retrouvé seulement en ignorant ponctuation et espaces
+  const [rechercheSouple, setRechercheSouple] = useState(null); // null = ne pas toucher aux boutons « Ignorer… » de l'auteur·ice // « voir dans le texte » : extrait retrouvé seulement en ignorant ponctuation et espaces
   const [demandeRecherche, setDemandeRecherche] = useState(0); // +1 à chaque « voir dans le texte » : le panneau repasse sur « Ce chapitre » même s'il était resté sur « Atteindre » ou « Tout le livre »
   const nœudIdVueRef = useRef(nœud?.id);
   nœudIdVueRef.current = nœud?.id;
@@ -2059,6 +2059,7 @@ export default function Editeur({
     const sel = to > from ? editor.state.doc.textBetween(from, to, " ") : "";
     if (sel && sel.length <= 80 && portee !== "atteindre") setRequeteRecherche(sel);
     setPorteeRecherche(typeof portee === "string" ? portee : "chapitre");
+    setRechercheSouple(null); setDemandeRecherche((d) => d + 1); // panneau déjà ouvert (autre onglet) : il revient sur l'onglet demandé
     setRechercheOuverte(true);
   };
   // « Atteindre » une ligne (numéros de la marge gauche) : « 12 » ou « +3 » / « −2 » depuis le curseur.
@@ -2122,6 +2123,29 @@ export default function Editeur({
     window.addEventListener("keydown", touche);
     return () => window.removeEventListener("keydown", touche);
   }, []);
+
+  // CHANGEMENT DE CHAPITRE SANS REMONTAGE (29/11/2026). `useEditor({ content })` ne lit le texte qu'à la CRÉATION de l'éditeur ; or « voir dans le texte »,
+  // « Atteindre un chapitre » et les résultats de « Tout le livre » ne font que changer `nœudActifId` dans App (le panneau Rechercher doit rester ouvert) :
+  // l'éditeur continuait d'afficher l'ANCIEN chapitre, d'où « Aucun résultat » et « cette fenêtre ne mène jamais à rien ». Ici : le chapitre quitté est enregistré
+  // s'il a du texte non confirmé, le nouveau texte est chargé, et l'état de l'éditeur est recréé (historique Annuler vidé : un Ctrl+Z ne doit jamais réinjecter le
+  // texte d'un autre chapitre). DÉCLARÉ AVANT les effets qui réinitialisent `dernierEnregistréHtml` / `versionConnue` pour le nouveau chapitre.
+  const idAffiché = useRef(nœud?.id);
+  useEffect(() => {
+    if (!editor || editor.isDestroyed || !nœud?.id || idAffiché.current === nœud.id) return;
+    const idQuitté = idAffiché.current;
+    if (idQuitté && contenuRef.current && contenuRef.current !== dernierEnregistréHtml.current) {
+      try { ecrireBrouillon(idQuitté, contenuRef.current); enregistrerRef.current?.(idQuitté, contenuRef.current); } catch { /* la copie locale reste disponible */ }
+    }
+    idAffiché.current = nœud.id;
+    const html = nœud.texte || "";
+    const rechercheEnCours = etatRecherche(editor); // recréer l'état efface le surlignage : on le réapplique sur le nouveau texte
+    editor.commands.setContent(html, false);
+    editor.view.updateState(EditorState.create({ doc: editor.state.doc, plugins: editor.state.plugins }));
+    if (rechercheEnCours?.requete) majRecherche(editor, rechercheEnCours.requete, rechercheEnCours.options, 0);
+    editor.view.dispatch(editor.state.tr.setMeta("addToHistory", false)); // réveille les écouteurs (« transaction ») : lignes, statistiques, panneau Rechercher
+    contenuRef.current = html;
+    try { let el = editor.view.dom.parentElement; while (el && el !== document.body) { if (el.scrollHeight > el.clientHeight && /auto|scroll/.test(getComputedStyle(el).overflowY)) { el.scrollTop = 0; break; } el = el.parentElement; } } catch { /* sans conséquence */ }
+  }, [editor, nœud?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Sauvegarde automatique forcée toutes les 30s
   useEffect(() => {
@@ -2288,20 +2312,17 @@ export default function Editeur({
       if (!requete || !editor) return;
       if (voulu && nœudIdVueRef.current !== voulu) return; // le chapitre voulu n'est pas encore affiché : un envoi suivant s'en charge
       // L'extrait peut ne pas se retrouver tel quel (texte dicté : « qu' il » avec espace après l'apostrophe, « ... » ou « … », guillemets droits ou courbes,
-      // texte modifié depuis le relevé) : 1) tel quel, 2) ses premiers mots, 3) en ignorant ponctuation et espaces (comme dans Word), 4) ses premiers mots ainsi.
+      // texte modifié depuis le relevé). Pour son premier morceau (avant « […] », sans « » de bord) puis ses 8 et 5 premiers mots, dans cet ordre :
+      // tel quel, puis en ignorant ponctuation et espaces (comme dans Word). Le plus LONG candidat qui se retrouve l'emporte.
       let choisie = requete, souple = false;
       try {
-        const mots = requete.split(/\s+/);
-        const essayer = (opts) => {
-          for (const n of [mots.length, 8, 5, 3].filter((n) => n > 0 && n <= mots.length)) {
-            const v = mots.slice(0, n).join(" ");
-            if (occurrencesDansDoc(editor.state.doc, v, opts).length) return v;
-          }
-          return null;
-        };
-        const v1 = essayer({});
-        if (v1) choisie = v1;
-        else { const v2 = essayer({ ignorerPonct: true, ignorerEsp: true }); if (v2) { choisie = v2; souple = true; } }
+        const premier = requete.split(/\[\s*(?:…|\.\.\.)\s*\]/)[0].replace(/^[\s«»"“”]+|[\s«»"“”]+$/g, "");
+        const mots = premier.split(/\s+/).filter(Boolean);
+        const candidats = [requete, premier, mots.slice(0, 8).join(" "), mots.slice(0, 5).join(" "), mots.slice(0, 3).join(" ")].filter((c, k, a) => c && a.indexOf(c) === k);
+        for (const c of candidats) {
+          if (occurrencesDansDoc(editor.state.doc, c, {}).length) { choisie = c; souple = false; break; }
+          if (occurrencesDansDoc(editor.state.doc, c, { ignorerPonct: true, ignorerEsp: true }).length) { choisie = c; souple = true; break; }
+        }
       } catch { /* on garde l'extrait entier */ }
       setRechercheSouple(souple);
       setRequeteRecherche(choisie); setPorteeRecherche("chapitre"); setDemandeRecherche((d) => d + 1); setRechercheOuverte(true);
