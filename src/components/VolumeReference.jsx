@@ -153,6 +153,17 @@ function EditeurReference({ titre, nœudId, projetId, htmlDepart, baseHtml, coul
     tr.setMeta(cleSuivi, true);
     editor.view.dispatch(tr);
   };
+  // Supprime pour de bon le paragraphe sous le curseur (hors suivi) : sans cela une ligne entière « supprimée » reste en rouge et ne disparaît jamais.
+  const supprimerLigne = () => {
+    if (!editor) return;
+    const { $from } = editor.state.selection;
+    if (editor.state.doc.childCount <= 1) return;
+    const d = $from.before(1), f = $from.after(1);
+    const tr = editor.state.tr.delete(d, f);
+    tr.setMeta(cleSuivi, true);
+    editor.view.dispatch(tr);
+    editor.commands.focus();
+  };
   const repartirIci = () => {
     if (!window.confirm("Repartir du texte actuel du chapitre ? Toutes les annotations de ce volet seront perdues (le chapitre lui-même n'est pas touché).")) return;
     clearTimeout(minuteur.current); enAttente.current = false; onRepartir();
@@ -181,6 +192,7 @@ function EditeurReference({ titre, nœudId, projetId, htmlDepart, baseHtml, coul
         <button style={bouton(!!mCourante)} disabled={!mCourante} onClick={() => résoudre(false, false)} title="Annuler cette modification (dans la copie)">✖ Rejeter</button>
         <button style={bouton(mods.length > 0)} disabled={!mods.length} onClick={() => résoudre(true, true)}>Tout accepter</button>
         <button style={bouton(mods.length > 0)} disabled={!mods.length} onClick={() => résoudre(false, true)}>Tout rejeter</button>
+        <button style={bouton()} onClick={supprimerLigne} title="Supprime pour de bon le paragraphe où se trouve le curseur (sans le marquer en rouge ; Ctrl+Z annule)">🗑 Supprimer la ligne</button>
         <button style={bouton()} onClick={retirerLignesVides} title="Supprime les lignes vides de ce volet (sans les marquer en rouge)">🧹 Lignes vides</button>
         <button style={bouton()} onClick={repartirIci} title="Efface les annotations et recharge le texte actuel du chapitre">↺ Repartir du texte</button>
         <button style={bouton()} onClick={copierFinal} title="Copie le texte tel qu'il serait si toutes les modifications étaient acceptées">{copié ? "Copié !" : "📋 Copier la version corrigée"}</button>

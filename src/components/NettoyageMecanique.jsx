@@ -7,7 +7,7 @@
 import { useMemo, useState } from "react";
 import { lireTexteComplet } from "../lib/paragraphesEditeur.js";
 import {
-  REGLES, SIGNALEMENTS, analyserTypographie, pointsFinaux, analyserRepetitions, transformerSegment,
+  REGLES, definirReglesPerso, SIGNALEMENTS, analyserTypographie, pointsFinaux, analyserRepetitions, transformerSegment,
 } from "../lib/nettoyageMecanique.js";
 
 /** Segments de texte continus du document (un par suite de caractères de même mise en forme). */
@@ -39,13 +39,30 @@ function lireSegments(editor, seulementSélection) {
   return { segments, paragraphes };
 }
 
+const CLE_PERSO = "cursus-nettoyage-regles-perso";
 const COULEURS = { fond: "#F5F4FD", bord: "#D8D5F5", titre: "#4B44A8" };
 
 export default function NettoyageMecanique({ editor, couleur = "#7F77DD", onAvantModification, onFermer }) {
   const aSélection = !editor.state.selection.empty;
   const [portée, setPortée] = useState(aSélection ? "sélection" : "tout");
   const [onglet, setOnglet] = useState("typo");
-  const [actives, setActives] = useState(() => new Set(REGLES.filter((r) => r.defaut).map((r) => r.id)));
+  const [perso, setPerso] = useState(() => { try { return JSON.parse(localStorage.getItem(CLE_PERSO) || "[]"); } catch { return []; } });
+  const reglesPerso = useMemo(() => definirReglesPerso(perso), [perso]);
+  const [actives, setActives] = useState(() => new Set([...REGLES.filter((r) => r.defaut).map((r) => r.id), ...definirReglesPerso(perso).map((r) => r.id)]));
+  const [nouvelle, setNouvelle] = useState({ cherche: "", remplace: "", motEntier: false, casse: false });
+  const ajouterRegle = () => {
+    if (!nouvelle.cherche) return;
+    const r = { id: "perso-" + Date.now(), ...nouvelle };
+    const liste = [...perso, r];
+    setPerso(liste); try { localStorage.setItem(CLE_PERSO, JSON.stringify(liste)); } catch { /* ignoré */ }
+    setActives((a) => new Set([...a, r.id]));
+    setNouvelle({ cherche: "", remplace: "", motEntier: false, casse: false });
+  };
+  const supprimerRegle = (id) => {
+    const liste = perso.filter((r) => r.id !== id);
+    setPerso(liste); try { localStorage.setItem(CLE_PERSO, JSON.stringify(liste)); } catch { /* ignoré */ }
+    setActives((a) => { const n = new Set(a); n.delete(id); return n; });
+  };
   const [version, setVersion] = useState(0); // force le recalcul après application
   const [message, setMessage] = useState(null);
   const [enCours, setEnCours] = useState(false);
@@ -57,7 +74,7 @@ export default function NettoyageMecanique({ editor, couleur = "#7F77DD", onAvan
     const finaux = actives.has("pointFinal") ? pointsFinaux(paragraphes) : [];
     return { segments, paragraphes, changements: [...changements, ...finaux], signalements };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editor, portée, actives, version]);
+  }, [editor, portée, actives, version, reglesPerso]);
 
   const rythme = useMemo(() => {
     const { liste } = lireTexteComplet(editor, portée === "sélection");
@@ -145,13 +162,13 @@ export default function NettoyageMecanique({ editor, couleur = "#7F77DD", onAvan
 
           {onglet === "typo" && (
             <>
-              {REGLES.map((r) => {
+              {[...REGLES, ...reglesPerso].map((r) => {
                 const liste = parRegle[r.id] || [];
                 return (
                   <div key={r.id} style={carte}>
                     <label style={{ display: "flex", gap: 8, alignItems: "flex-start", cursor: "pointer" }}>
                       <input type="checkbox" checked={actives.has(r.id)} onChange={() => bascule(r.id)} style={{ marginTop: 3 }} />
-                      <span style={{ flex: 1, fontSize: 13, color: "#333", lineHeight: 1.45 }}>{r.label}</span>
+                      <span style={{ flex: 1, fontSize: 13, color: "#333", lineHeight: 1.45 }}>{r.perso && <b style={{ color: COULEURS.titre }}>Ma règle : </b>}{r.label}{r.perso && <button onClick={(e) => { e.preventDefault(); supprimerRegle(r.id); }} title="Supprimer cette règle" style={{ marginLeft: 8, border: "none", background: "none", color: "#A32D2D", cursor: "pointer", fontSize: 12 }}>✕ supprimer</button>}</span>
                       <span style={{ fontSize: 12, fontWeight: 600, color: liste.length ? COULEURS.titre : "#aaa", whiteSpace: "nowrap" }}>{actives.has(r.id) ? liste.length : "—"}</span>
                     </label>
                     {actives.has(r.id) && liste.slice(0, 3).map((c, i) => (
@@ -163,6 +180,21 @@ export default function NettoyageMecanique({ editor, couleur = "#7F77DD", onAvan
                   </div>
                 );
               })}
+
+              <div style={carte}>
+                <div style={{ fontSize: 12.5, fontWeight: 600, color: COULEURS.titre, marginBottom: 6 }}>＋ Créer ma règle (chercher un texte, le remplacer)</div>
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                  <input value={nouvelle.cherche} onChange={(e) => setNouvelle({ ...nouvelle, cherche: e.target.value })} placeholder="Chercher…" aria-label="Texte à chercher" style={{ flex: "1 1 140px", minWidth: 0, fontSize: 13, padding: "5px 8px", borderRadius: 6, border: "0.5px solid #ccc", fontFamily: "inherit" }} />
+                  <span>→</span>
+                  <input value={nouvelle.remplace} onChange={(e) => setNouvelle({ ...nouvelle, remplace: e.target.value })} placeholder="Remplacer par… (vide = supprimer)" aria-label="Remplacer par" style={{ flex: "1 1 140px", minWidth: 0, fontSize: 13, padding: "5px 8px", borderRadius: 6, border: "0.5px solid #ccc", fontFamily: "inherit" }} />
+                </div>
+                <div style={{ display: "flex", gap: 12, alignItems: "center", marginTop: 6, fontSize: 12, color: "#555", flexWrap: "wrap" }}>
+                  <label><input type="checkbox" checked={nouvelle.motEntier} onChange={(e) => setNouvelle({ ...nouvelle, motEntier: e.target.checked })} /> mot entier</label>
+                  <label><input type="checkbox" checked={nouvelle.casse} onChange={(e) => setNouvelle({ ...nouvelle, casse: e.target.checked })} /> respecter la casse</label>
+                  <button onClick={ajouterRegle} disabled={!nouvelle.cherche} style={{ marginLeft: "auto", fontSize: 12, padding: "5px 10px", borderRadius: 6, border: "none", background: couleur, color: "#fff", cursor: nouvelle.cherche ? "pointer" : "default", opacity: nouvelle.cherche ? 1 : 0.5, fontFamily: "inherit" }}>Ajouter la règle</button>
+                </div>
+                <div style={{ fontSize: 11, color: "#888", marginTop: 4 }}>Texte exact, pas d'expression régulière. La règle est gardée sur cet appareil et s'affiche avec son compteur ci-dessus.</div>
+              </div>
 
               {typo.signalements.length > 0 && (
                 <div style={{ ...carte, background: "#FFF8E6", borderColor: "#F0D98A" }}>
