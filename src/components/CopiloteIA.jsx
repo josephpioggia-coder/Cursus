@@ -33,7 +33,8 @@ import { RÈGLE_SCENES_INTIMES, detecterRefus, MESSAGE_REFUS } from "../lib/scen
 import { useTranslation } from "react-i18next";
 import { supabase } from "../lib/supabase.js";
 import { mémoireNarrativeAPI, dialoguesCopiloteAPI, analysesCopiloteAPI, directivesCopiloteAPI } from "../lib/api.js";
-import { chapitresCites, pieceChapitre, lirePieceJointe, ajouterPiece, imagesPourAppel, blocPiecesJointes, resumePieces, mentionHistorique, TYPES_IMAGE, TYPES_TEXTE, MAX_IMAGES, MAX_TEXTES } from "../lib/piecesJointes.js";
+import { abonnerReference, lireReference } from "../lib/voletReference.js";
+import { chapitresCites, pieceChapitre, pieceReference, lirePieceJointe, ajouterPiece, imagesPourAppel, blocPiecesJointes, resumePieces, mentionHistorique, TYPES_IMAGE, TYPES_TEXTE, MAX_IMAGES, MAX_TEXTES } from "../lib/piecesJointes.js";
 import CompteurUsageIA from "./CompteurUsageIA.jsx";
 import InterrogerLivre from "./InterrogerLivre.jsx";
 import { journaliserErreur } from "../lib/journalErreurs.js";
@@ -990,6 +991,11 @@ export function FilDialogue({ dialogue, onEnvoyer, couleur, langueProjet, onMém
   const [listeChapitres, setListeChapitres] = useState(false);
   // Repérage automatique (04/12/2026) : un chapitre CITÉ dans la question (« chapitre 1 », son titre) est joint seul.
   const [jointAuto, setJointAuto] = useState(() => { try { return localStorage.getItem("cursus-pj-auto") !== "non"; } catch { return true; } });
+  // Volet « Texte de référence » ouvert : lu automatiquement à chaque question (case cochée par défaut).
+  const [refVolet, setRefVolet] = useState(() => lireReference());
+  useEffect(() => abonnerReference(() => setRefVolet(lireReference())), []);
+  const [jointRef, setJointRef] = useState(() => { try { return localStorage.getItem("cursus-pj-ref") !== "non"; } catch { return true; } });
+  const changerJointRef = (v) => { setJointRef(v); try { localStorage.setItem("cursus-pj-ref", v ? "oui" : "non"); } catch {} };
   const changerJointAuto = (v) => { setJointAuto(v); try { localStorage.setItem("cursus-pj-auto", v ? "oui" : "non"); } catch {} };
   const joindreChapitre = (c) => {
     const brut = extraireTexte(c.texte || "").texte;
@@ -1087,6 +1093,11 @@ export function FilDialogue({ dialogue, onEnvoyer, couleur, langueProjet, onMém
     if (!question || dialogue.enCours) return;
     reconnaissanceRef.current?.stop();
     let jointes = pièces;
+    const ref = jointRef ? lireReference() : null;
+    if (ref && !jointes.some((p) => p.reference) && jointes.filter((p) => p.type === "texte").length < MAX_TEXTES) {
+      const l = ref.lire();
+      if (l.texte.trim()) jointes = ajouterPiece(jointes, pieceReference(ref.titre, l.texte, l.annote)).liste;
+    }
     if (jointAuto && chapitresLivre.length) {
       for (const c of chapitresCites(question, chapitresLivre)) {
         if (jointes.some((p) => p.chapitre && p.nom === (c.titre || "chapitre"))) continue;
@@ -1280,6 +1291,12 @@ export function FilDialogue({ dialogue, onEnvoyer, couleur, langueProjet, onMém
                 style={{ fontSize: 11, padding: "4px 10px", border: `0.5px solid ${couleur}60`, background: "#fff", color: couleur, borderRadius: 14, cursor: "pointer", fontFamily: "inherit" }}>
                 📖 Joindre un chapitre du livre
               </button>
+            )}
+            {refVolet && (
+              <label style={{ width: "100%", fontSize: 10.5, color: "#666", display: "flex", gap: 5, alignItems: "center", cursor: "pointer" }}>
+                <input type="checkbox" checked={jointRef} onChange={(e) => changerJointRef(e.target.checked)} />
+                Lire le volet « Texte de référence » (« {refVolet.titre} »), avec mes modifications
+              </label>
             )}
             {chapitresLivre.length > 0 && (
               <label style={{ width: "100%", fontSize: 10.5, color: "#666", display: "flex", gap: 5, alignItems: "center", cursor: "pointer" }}>

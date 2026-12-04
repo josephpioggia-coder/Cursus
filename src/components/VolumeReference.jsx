@@ -25,9 +25,10 @@ import { aplatirPlan } from "../lib/planDuLivre.js";
 import { PoliceEtTaille, Indice, Exposant } from "../lib/miseEnFormeEditeur.js";
 import {
   Ajout, Suppression, SuiviModifications, COULEUR_SUIVI,
-  listerModifications, resoudreModifications, texteFinal,
+  listerModifications, resoudreModifications, texteFinal, texteAnnote,
 } from "../lib/suiviModifications.js";
 import { revisionsReferenceAPI } from "../lib/api.js";
+import { declarerReference, effacerReference } from "../lib/voletReference.js";
 import { journaliserErreur } from "../lib/journalErreurs.js";
 
 const cleLocale = (id) => `cursus-ref-v1:${id}`;
@@ -51,7 +52,7 @@ const CSS = `
 `;
 
 /** L'éditeur du volet, monté une fois par chapitre (clé = id du chapitre) avec son contenu de départ. */
-function EditeurReference({ nœudId, projetId, htmlDepart, baseHtml, couleur, perime, onRepartir, avertissement }) {
+function EditeurReference({ titre, nœudId, projetId, htmlDepart, baseHtml, couleur, perime, onRepartir, avertissement }) {
   const [suivi, setSuivi] = useState(true);
   const [mods, setMods] = useState([]);
   const [etat, setEtat] = useState("ok");        // ok | local | enregistrement | echec
@@ -97,6 +98,12 @@ function EditeurReference({ nœudId, projetId, htmlDepart, baseHtml, couleur, pe
 
   useEffect(() => { if (editor) setMods(listerModifications(editor.state.doc)); }, [editor]);
   useEffect(() => { if (editor) editor.storage.suivi.actif = suivi; }, [editor, suivi]);
+  // Le Co-pilote peut lire ce volet (texte annoté) sans que l'auteur·ice joigne le chapitre à la main.
+  useEffect(() => {
+    if (!editor) return undefined;
+    declarerReference({ id: nœudId, titre, lire: () => ({ texte: texteAnnote(editor.state.doc), annote: listerModifications(editor.state.doc).length > 0 }) });
+    return () => effacerReference(nœudId);
+  }, [editor, nœudId, titre]);
   // Dernier enregistrement à la fermeture / au changement de chapitre.
   useEffect(() => () => {
     clearTimeout(minuteur.current);
@@ -249,7 +256,7 @@ export default function VolumeReference({ structureProjet, nœudActifId, projetI
       ) : !charge || charge.id !== choisi.id ? (
         <div style={{ padding: 18, fontSize: 13, color: "#666" }}>Chargement…</div>
       ) : (
-        <EditeurReference key={`${choisi.id}-${version}`} nœudId={choisi.id} projetId={projetId} htmlDepart={charge.html} baseHtml={charge.base}
+        <EditeurReference key={`${choisi.id}-${version}`} titre={choisi.titre || "chapitre"} nœudId={choisi.id} projetId={projetId} htmlDepart={charge.html} baseHtml={charge.base}
           couleur={couleur} perime={perimeEnDirect} onRepartir={repartir}
           avertissement={!texteChapitre.trim() ? "Ce chapitre n'a pas encore de texte chargé : ouvrez-le une fois dans l'éditeur, puis revenez ici." : null} />
       )}

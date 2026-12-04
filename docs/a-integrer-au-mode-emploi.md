@@ -210,3 +210,6 @@ Dans le « + » de la zone de question du Co-pilote : 📖 « Joindre un chapitr
 
 ### Co-pilote : chapitre cité = joint automatiquement (04/12/2026)
 Quand une question du Co-pilote cite « le chapitre 1 » (ou « chapitre deux ») ou le titre d'un chapitre (6 lettres minimum), ce chapitre est joint tout seul à la question (2 au plus, jusqu'à 40 000 caractères chacun). Il apparaît dans le fil comme pièce jointe. Case à décocher dans le « + » : « Joindre automatiquement un chapitre cité… » (mémorisé sur l'appareil).
+
+## Co-pilote : lecture du volet « Texte de référence » (04/12/2026)
+Volet ouvert, le Co-pilote le lit automatiquement à chaque question, avec vos modifications (ajouts / suppressions) ; le vrai chapitre n'est pas modifié. Désactivable : « + » › case « Lire le volet… ». Consomme du quota comme une pièce jointe (jusqu'à 40 000 caractères).
