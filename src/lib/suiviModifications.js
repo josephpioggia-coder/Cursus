@@ -96,12 +96,30 @@ export function calculerDocumentSuivi(ancien, nouveau, touche = "") {
 
   // ── Texte ajouté : [debut, finB) dans le NOUVEAU document.
   const tranche = finB > debut ? nouveau.slice(debut, finB) : null;
-  const ajoutVide = !tranche || tranche.size === 0;
+  // Une tranche sans aucun texte (paragraphe vide, simple frontière de bloc) n'est jamais un « ajout » :
+  // sinon supprimer / fusionner un paragraphe vide en AJOUTAIT une ligne vide impossible à effacer.
+  const ajoutVide = !tranche || tranche.size === 0 || (tranche.content.textBetween(0, tranche.content.size, "", "\n").length === 0 && !tranche.content.firstChild?.isInline && !hasInline(tranche.content));
 
   // Rien de suivable (p. ex. fusion de paragraphes) : on revient au document d'avant.
+  // Exception : supprimer un paragraphe VIDE (aucun texte perdu, mêmes paragraphes non vides) est accepté tel quel —
+  // il n'y a rien à suivre, et sans cela une ligne vide (p. ex. héritée d'une ancienne copie) ne s'efface plus.
+  if (aMarquer.length === 0 && aEffacer.length === 0 && ajoutVide && sansTexteSeulementVides(ancien, nouveau)) return { doc: nouveau, curseur: Math.min(debut, nouveau.content.size) };
   if (aMarquer.length === 0 && aEffacer.length === 0 && ajoutVide) return { doc: ancien, curseur: Math.min(debut, ancien.content.size) };
 
   return construire(ancien, debut, finA, tranche, aMarquer, aEffacer, mAjout, mSupp, touche);
+}
+
+function sansTexteSeulementVides(ancien, nouveau) {
+  const liste = (d) => { const l = []; d.descendants((n) => { if (n.isTextblock) { l.push(n.textContent); return false; } return true; }); return l; };
+  const a = liste(ancien), b = liste(nouveau);
+  if (b.length >= a.length) return false;
+  return JSON.stringify(a.filter((x) => x !== "")) === JSON.stringify(b.filter((x) => x !== ""));
+}
+
+function hasInline(fragment) {
+  let trouve = false;
+  fragment.descendants((n) => { if (n.isInline) trouve = true; return !trouve; });
+  return trouve;
 }
 
 function construire(ancien, debut, finA, tranche, aMarquer, aEffacer, mAjout, mSupp, touche) {
