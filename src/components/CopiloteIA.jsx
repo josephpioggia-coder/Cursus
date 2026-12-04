@@ -27,12 +27,13 @@
  */
 
 import { IDS_CONTEXTE } from "../lib/questionnaireDemarrage.js";
-import { useState, useEffect, useRef, useCallback, useMemo } from "react";
+import { useState, useEffect, useRef, useCallback, useMemo, createContext, useContext } from "react";
+import { aplatirPlan } from "../lib/planDuLivre.js";
 import { RÈGLE_SCENES_INTIMES, detecterRefus, MESSAGE_REFUS } from "../lib/scenesIntimes.js";
 import { useTranslation } from "react-i18next";
 import { supabase } from "../lib/supabase.js";
 import { mémoireNarrativeAPI, dialoguesCopiloteAPI, analysesCopiloteAPI, directivesCopiloteAPI } from "../lib/api.js";
-import { lirePieceJointe, ajouterPiece, imagesPourAppel, blocPiecesJointes, resumePieces, mentionHistorique, TYPES_IMAGE, TYPES_TEXTE, MAX_IMAGES, MAX_TEXTES } from "../lib/piecesJointes.js";
+import { pieceChapitre, lirePieceJointe, ajouterPiece, imagesPourAppel, blocPiecesJointes, resumePieces, mentionHistorique, TYPES_IMAGE, TYPES_TEXTE, MAX_IMAGES, MAX_TEXTES } from "../lib/piecesJointes.js";
 import CompteurUsageIA from "./CompteurUsageIA.jsx";
 import InterrogerLivre from "./InterrogerLivre.jsx";
 import { journaliserErreur } from "../lib/journalErreurs.js";
@@ -968,6 +969,9 @@ function BoutonDialogue({ ouvert, onClick, couleur }) {
 // le bouton ne s'affiche tout simplement pas si l'API est absente.
 const LANGUE_RECONNAISSANCE = { fr: "fr-FR", en: "en-GB" };
 
+// Chapitres du livre proposés par le « + » du fil (04/12/2026) : fournis par CopiloteIA, lus par FilDialogue.
+const ChapitresContext = createContext([]);
+
 export function FilDialogue({ dialogue, onEnvoyer, couleur, langueProjet, onMémoriser, mémorisationEnCours }) {
   const { t } = useTranslation("copilote");
   const [saisie, setSaisie] = useState("");
@@ -982,6 +986,16 @@ export function FilDialogue({ dialogue, onEnvoyer, couleur, langueProjet, onMém
   };
   const [menuPlus, setMenuPlus] = useState(false);
   const [erreurPièce, setErreurPièce] = useState(null);
+  const chapitresLivre = useContext(ChapitresContext);
+  const [listeChapitres, setListeChapitres] = useState(false);
+  const joindreChapitre = (c) => {
+    const brut = extraireTexte(c.texte || "").texte;
+    if (!brut.trim()) { setErreurPièce(`« ${c.titre || "ce chapitre"} » n'a pas de texte chargé.`); return; }
+    const r = ajouterPiece(piècesRef.current, pieceChapitre(c.titre || "chapitre", brut));
+    setPièces(r.liste);
+    setErreurPièce(r.refus || null);
+    setListeChapitres(false); setMenuPlus(false);
+  };
   const inputImageRef = useRef(null);
   const inputTexteRef = useRef(null);
   // Réf. 60816-01, suite, 30/08/2026 — demande explicite de l'auteur du
@@ -1249,6 +1263,22 @@ export function FilDialogue({ dialogue, onEnvoyer, couleur, langueProjet, onMém
               style={{ fontSize: 11, padding: "4px 10px", border: `0.5px solid ${couleur}60`, background: "#fff", color: couleur, borderRadius: 14, cursor: "pointer", fontFamily: "inherit" }}>
               📄 {t("dialogue.joindreTexte", "Ajouter un texte (.txt, .md, .docx)")}
             </button>
+            {chapitresLivre.length > 0 && (
+              <button type="button" onClick={() => setListeChapitres((v) => !v)} disabled={pièces.filter((p) => p.type === "texte").length >= MAX_TEXTES}
+                style={{ fontSize: 11, padding: "4px 10px", border: `0.5px solid ${couleur}60`, background: "#fff", color: couleur, borderRadius: 14, cursor: "pointer", fontFamily: "inherit" }}>
+                📖 Joindre un chapitre du livre
+              </button>
+            )}
+            {listeChapitres && (
+              <div style={{ width: "100%", maxHeight: 180, overflowY: "auto", background: "#fff", border: `0.5px solid ${couleur}50`, borderRadius: 8, padding: 4 }}>
+                {chapitresLivre.map((c) => (
+                  <button key={c.id} type="button" onClick={() => joindreChapitre(c)}
+                    style={{ display: "block", width: "100%", textAlign: "left", fontSize: 11.5, padding: "4px 6px", paddingLeft: 6 + c.niveau * 12, border: "none", background: "transparent", color: "#333", cursor: "pointer", fontFamily: "inherit", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    {c.titre || "(sans titre)"}
+                  </button>
+                ))}
+              </div>
+            )}
             <input ref={inputImageRef} type="file" accept={TYPES_IMAGE} multiple hidden aria-label="Choisir une image" data-pj="image"
               onChange={(e) => { ajouterFichiers(e.target.files); e.target.value = ""; setMenuPlus(false); }} />
             <input ref={inputTexteRef} type="file" accept={TYPES_TEXTE} multiple hidden aria-label="Choisir un texte" data-pj="texte"
@@ -1779,6 +1809,8 @@ export default function CopiloteIA({ texteActif = "", texteSélectionné = "", t
     chargerNotesEtCitations(projetId).then((n) => { if (!annulé) setNotesProjet(n); });
     return () => { annulé = true; };
   }, [projetId]);
+  // Chapitres du livre (corps) proposés par le « + » des fils : « Joindre un chapitre du livre » (04/12/2026).
+  const chapitresLivre = useMemo(() => aplatirPlan(structureProjet).filter((c) => c.id !== nœudId), [structureProjet, nœudId]);
   const [onglet, setOnglet] = useState("suggestions");
   // « Interroger le livre » (26/11/2026) : panneau qui remplace le Co-pilote dans la colonne ; l'état du Co-pilote est conservé (le composant reste monté).
   const [livreOuvert, setLivreOuvert] = useState(false);
@@ -2836,6 +2868,7 @@ export default function CopiloteIA({ texteActif = "", texteSélectionné = "", t
   }
 
   return (
+    <ChapitresContext.Provider value={chapitresLivre}>
     <div style={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0, overflow: "hidden", background: "#fafafa" }}>
 
       {/* En-tête */}
@@ -3491,6 +3524,7 @@ export default function CopiloteIA({ texteActif = "", texteSélectionné = "", t
         Malgré la double vérification, une erreur reste possible — à vérifier avant usage.
       </div>
     </div>
+    </ChapitresContext.Provider>
   );
 }
 

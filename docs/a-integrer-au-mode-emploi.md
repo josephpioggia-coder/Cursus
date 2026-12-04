@@ -196,3 +196,7 @@ Co-pilote (colonne de droite) › bouton « 📖 Interroger le livre ». Pose un
 - Où : page de connexion, onglet « Connexion », lien « Mot de passe oublié ? » sous le bouton. Saisir son adresse e-mail d'abord.
 - Ce que ça fait : un e-mail est envoyé avec un lien (à ouvrir dans le navigateur, usage unique) ; il ouvre un écran « Nouveau mot de passe » (8 caractères minimum, à répéter), puis on entre dans Cursus connecté·e.
 - Limites : le message est le même que l'adresse ait un compte ou non ; si le lien a déjà servi ou expiré, recommencer ; vérifier les courriers indésirables.
+
+
+### Co-pilote : « Joindre un chapitre du livre » (04/12/2026)
+Dans le « + » de la zone de question du Co-pilote : 📖 « Joindre un chapitre du livre » ouvre la liste des chapitres ; le chapitre choisi est joint à CETTE question seulement (jusqu'à 40 000 caractères, au-delà il est tronqué et le dit). Compte parmi les 2 textes maximum par question. Le Co-pilote ne lit jamais un autre chapitre sans cela. Et « Analyser seulement les 8 000 premiers caractères » dans l'encadré orange quand le texte est trop long.
