@@ -234,7 +234,7 @@ export default function VolumeReference({ structureProjet, nœudActifId, projetI
   };
 
   return (
-    <div style={{ borderLeft: "0.5px solid #e5e5e5", display: "flex", flexDirection: "column", minHeight: 0, minWidth: 0, overflow: "hidden", background: "#fff", width: largeur }}>
+    <div style={{ display: "flex", flexDirection: "column", minHeight: 0, minWidth: 0, overflow: "hidden", background: "#fff", flex: 1, width: largeur }}>
       <style>{CSS}</style>
       <div style={{ padding: "8px 10px", borderBottom: "0.5px solid #e5e5e5", background: "#fafafa", display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
         <span style={{ fontSize: 13, fontWeight: 600, color: couleur, whiteSpace: "nowrap" }}>📑 Texte de référence</span>

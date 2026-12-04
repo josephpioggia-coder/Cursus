@@ -1639,6 +1639,7 @@ function IndicateurSauvegarde({ état, court = false }) {
 // ─── Composant principal : Éditeur ───────────────────────────────────────────────
 
 export default function Editeur({
+  voletReference = null,   // volet « Texte de référence » (JSX) affiché à gauche du texte
   nœud,                    // { id, titre, type, texte } — nœud actif
   projetCouleur = "#7F77DD",
   projetTitre = "",
@@ -2832,6 +2833,11 @@ export default function Editeur({
 
       {/* ── Zone centrale : éditeur + historique ── */}
       <div style={{ flex: 1, minHeight: 0, display: "flex", overflow: "hidden" }}>
+
+        {/* Volet « Texte de référence » : À GAUCHE du texte, sous le même ruban (04/12/2026) */}
+        {voletReference && !modeFocus && (
+          <div style={{ flex: "0 0 42%", minWidth: 0, minHeight: 0, display: "flex", borderRight: "0.5px solid #e5e5e5" }}>{voletReference}</div>
+        )}
 
         {/* Zone d'écriture */}
         <div style={{
