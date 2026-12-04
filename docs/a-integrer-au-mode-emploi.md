@@ -12,6 +12,13 @@ Format : **Titre** — *où le trouver* — ce que ça fait, en une à trois phr
 
 *(vide : tout est repris ci-dessous)*
 
+### Texte de référence : un second chapitre à côté du vôtre, modifiable avec suivi (04/12/2026)
+- **Où** : onglet **Affichage** du ruban › « Texte de référence » (bureau seulement). Un volet s'ouvre entre votre chapitre et le Co-pilote ; choisissez le chapitre à afficher dans la liste. ✕ pour fermer (vos annotations restent enregistrées).
+- **À quoi ça sert** : relire un autre chapitre pendant que vous en écrivez un (ex. le chapitre 1 où l'on cite Descartes, à côté du chapitre sur le doute cartésien) et y noter ce que vous voudriez changer.
+- **Comment ça marche** : c'est comme le suivi des modifications de Word. Ce que vous **ajoutez** apparaît en rouge souligné ; ce que vous **supprimez** reste visible en rouge barré. Le tout est enregistré tel quel. Boutons : ◀ ▶ (modification précédente / suivante), ✔ Accepter / ✖ Rejeter la modification sous le curseur, Tout accepter / Tout rejeter, « Copier la version corrigée ». La case « Suivi » décochée permet de modifier la copie sans laisser de trace.
+- **Important** : le volet travaille sur une **copie annotée** — votre vrai chapitre n'est **jamais** modifié depuis ce volet. Pour retenir une modification, refaites-la ensuite dans le chapitre lui-même, ouvert à sa place dans l'éditeur.
+- **Limites** : la fusion de deux paragraphes n'est pas suivie (elle est refusée : faites-la dans le chapitre) ; les notes de bas de page, tabulations et sauts de page n'apparaissent pas dans la copie ; si le chapitre change après vos annotations, un bandeau vous le dit et propose de repartir du texte actuel. Le Co-pilote ne voit pas ces annotations (il reçoit le texte original si vous joignez le chapitre). Enregistrement sur l'appareil, et sur le compte une fois la migration `2026-12-04-revisions-reference.sql` exécutée.
+
 ## Déjà intégré
 
 *Intégré au mode d'emploi le 09/11/2026 (section « Démarrer en 5 minutes » et section 6, `docs/mode-emploi.md` et `src/components/ModeEmploi.jsx`). Les entrées détaillées ci-dessous restent la référence ; **chaque fonction est encore à revérifier dans l'appli avant de la présenter comme acquise** (le texte publié reste volontairement court).*

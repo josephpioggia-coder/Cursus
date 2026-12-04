@@ -44,6 +44,7 @@ import SalleDesJeux from "./components/SalleDesJeux.jsx";
 import PauseBouger from "./components/PauseBouger.jsx";
 import PagePauseBouger from "./components/PagePauseBouger.jsx";
 import CopiloteIA from "./components/CopiloteIA.jsx";
+import VolumeReference from "./components/VolumeReference.jsx";
 import ImportDocx from "./components/ImportDocx.jsx";
 import IncorporerMatiere from "./components/IncorporerMatiere.jsx";
 import Tarification from "./components/Tarification.jsx";
@@ -1882,6 +1883,14 @@ function AppConnectée({ user, déconnecter, espaceActif, onChangerEspace }) {
     window.addEventListener("cursus-mode-emploi", mode);
     return () => { window.removeEventListener("cursus-aide", aide); window.removeEventListener("cursus-mode-emploi", mode); };
   }, []);
+  // Volet « Texte de référence » (04/12/2026) : un second chapitre, modifiable en suivi des modifications, à côté de l'éditeur.
+  const [voletRefOuvert, setVoletRefOuvert] = useState(() => { try { return sessionStorage.getItem("cursus-volet-ref") === "1"; } catch { return false; } });
+  useEffect(() => {
+    const basculer = () => setVoletRefOuvert((v) => !v);
+    window.addEventListener("cursus-volet-reference", basculer);
+    return () => window.removeEventListener("cursus-volet-reference", basculer);
+  }, []);
+  useEffect(() => { try { sessionStorage.setItem("cursus-volet-ref", voletRefOuvert ? "1" : "0"); } catch { /* ignoré */ } }, [voletRefOuvert]);
   const [exportEnCours, setExportEnCours]                 = useState(false);
   const [formatExport, setFormatExport]                   = useState("a4");
   // Zones de visibilité incluses à l'export Word — chantier 28/07/2026.
@@ -3037,7 +3046,7 @@ function AppConnectée({ user, déconnecter, espaceActif, onChangerEspace }) {
                 </button>
               </div>
             )}
-            <div style={{ display: "grid", gridTemplateColumns: estMobile ? "minmax(0, 1fr)" : `minmax(0, 1fr) ${largeurPanneau}px`, flex: 1, overflow: "hidden", minWidth: 0 }}>
+            <div style={{ display: "grid", gridTemplateColumns: estMobile ? "minmax(0, 1fr)" : voletRefOuvert ? `minmax(0, 1.15fr) minmax(0, 1fr) ${largeurPanneau}px` : `minmax(0, 1fr) ${largeurPanneau}px`, flex: 1, overflow: "hidden", minWidth: 0 }}>
             {/* Éditeur central */}
             <Editeur
               nœud={nœudActif}
@@ -3055,6 +3064,16 @@ function AppConnectée({ user, déconnecter, espaceActif, onChangerEspace }) {
               onRenommerNoeud={renommerAutreNœud}
               lectureSeule={!!(accèsCursEdit && !accèsCursEdit.peutÉcrire)}
             />
+            {/* Volet « Texte de référence » : bureau seulement (trois colonnes ne tiennent pas sur un téléphone) */}
+            {!estMobile && voletRefOuvert && (
+              <VolumeReference
+                structureProjet={projetActif.structure}
+                nœudActifId={nœudActif.id}
+                projetId={projetActif.id}
+                couleur={projetActif.couleur}
+                onFermer={() => setVoletRefOuvert(false)}
+              />
+            )}
             {/* Panneau contextuel droit : Citations / IA / Idées */}
             {estMobile && !copiloteMobileOuvert && (
               <button onClick={() => setCopiloteMobileOuvert(true)} style={{

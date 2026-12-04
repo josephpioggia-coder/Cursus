@@ -2463,6 +2463,7 @@ export default function Editeur({
     nettoyage: { onClick: () => setNettoyageOuvert(true), desactive: lectureSeule },
     historique: { onClick: () => setVoirHistorique(!voirHistorique), actif: voirHistorique, libelle: `Historique (${historique.length})` },
     lire: { onClick: basculerLecture },
+    volet_reference: { onClick: () => window.dispatchEvent(new CustomEvent("cursus-volet-reference")) },
     aide: { onClick: () => window.dispatchEvent(new CustomEvent("cursus-aide")) },
     mode_emploi: { onClick: () => window.dispatchEvent(new CustomEvent("cursus-mode-emploi")) },
   };
