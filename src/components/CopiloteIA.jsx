@@ -33,7 +33,7 @@ import { RÈGLE_SCENES_INTIMES, detecterRefus, MESSAGE_REFUS } from "../lib/scen
 import { useTranslation } from "react-i18next";
 import { supabase } from "../lib/supabase.js";
 import { mémoireNarrativeAPI, dialoguesCopiloteAPI, analysesCopiloteAPI, directivesCopiloteAPI } from "../lib/api.js";
-import { pieceChapitre, lirePieceJointe, ajouterPiece, imagesPourAppel, blocPiecesJointes, resumePieces, mentionHistorique, TYPES_IMAGE, TYPES_TEXTE, MAX_IMAGES, MAX_TEXTES } from "../lib/piecesJointes.js";
+import { chapitresCites, pieceChapitre, lirePieceJointe, ajouterPiece, imagesPourAppel, blocPiecesJointes, resumePieces, mentionHistorique, TYPES_IMAGE, TYPES_TEXTE, MAX_IMAGES, MAX_TEXTES } from "../lib/piecesJointes.js";
 import CompteurUsageIA from "./CompteurUsageIA.jsx";
 import InterrogerLivre from "./InterrogerLivre.jsx";
 import { journaliserErreur } from "../lib/journalErreurs.js";
@@ -988,6 +988,9 @@ export function FilDialogue({ dialogue, onEnvoyer, couleur, langueProjet, onMém
   const [erreurPièce, setErreurPièce] = useState(null);
   const chapitresLivre = useContext(ChapitresContext);
   const [listeChapitres, setListeChapitres] = useState(false);
+  // Repérage automatique (04/12/2026) : un chapitre CITÉ dans la question (« chapitre 1 », son titre) est joint seul.
+  const [jointAuto, setJointAuto] = useState(() => { try { return localStorage.getItem("cursus-pj-auto") !== "non"; } catch { return true; } });
+  const changerJointAuto = (v) => { setJointAuto(v); try { localStorage.setItem("cursus-pj-auto", v ? "oui" : "non"); } catch {} };
   const joindreChapitre = (c) => {
     const brut = extraireTexte(c.texte || "").texte;
     if (!brut.trim()) { setErreurPièce(`« ${c.titre || "ce chapitre"} » n'a pas de texte chargé.`); return; }
@@ -1083,7 +1086,16 @@ export function FilDialogue({ dialogue, onEnvoyer, couleur, langueProjet, onMém
     const question = saisie.trim() || (pièces.length ? "Voici une pièce jointe : qu'en penses-tu ?" : "");
     if (!question || dialogue.enCours) return;
     reconnaissanceRef.current?.stop();
-    const jointes = pièces;
+    let jointes = pièces;
+    if (jointAuto && chapitresLivre.length) {
+      for (const c of chapitresCites(question, chapitresLivre)) {
+        if (jointes.some((p) => p.chapitre && p.nom === (c.titre || "chapitre"))) continue;
+        const brut = extraireTexte(c.texte || "").texte;
+        if (!brut.trim()) continue;
+        const r = ajouterPiece(jointes, pieceChapitre(c.titre || "chapitre", brut));
+        jointes = r.liste;
+      }
+    }
     setSaisie("");
     setPièces([]);
     setMenuPlus(false);
@@ -1268,6 +1280,12 @@ export function FilDialogue({ dialogue, onEnvoyer, couleur, langueProjet, onMém
                 style={{ fontSize: 11, padding: "4px 10px", border: `0.5px solid ${couleur}60`, background: "#fff", color: couleur, borderRadius: 14, cursor: "pointer", fontFamily: "inherit" }}>
                 📖 Joindre un chapitre du livre
               </button>
+            )}
+            {chapitresLivre.length > 0 && (
+              <label style={{ width: "100%", fontSize: 10.5, color: "#666", display: "flex", gap: 5, alignItems: "center", cursor: "pointer" }}>
+                <input type="checkbox" checked={jointAuto} onChange={(e) => changerJointAuto(e.target.checked)} />
+                Joindre automatiquement un chapitre cité dans ma question (« chapitre 1 », son titre)
+              </label>
             )}
             {listeChapitres && (
               <div style={{ width: "100%", maxHeight: 180, overflowY: "auto", background: "#fff", border: `0.5px solid ${couleur}50`, borderRadius: 8, padding: 4 }}>
@@ -1810,7 +1828,10 @@ export default function CopiloteIA({ texteActif = "", texteSélectionné = "", t
     return () => { annulé = true; };
   }, [projetId]);
   // Chapitres du livre (corps) proposés par le « + » des fils : « Joindre un chapitre du livre » (04/12/2026).
-  const chapitresLivre = useMemo(() => aplatirPlan(structureProjet).filter((c) => c.id !== nœudId), [structureProjet, nœudId]);
+  const chapitresLivre = useMemo(() => {
+    let n = 0;
+    return aplatirPlan(structureProjet).map((c) => ({ ...c, rang: c.type === "chapitre" ? ++n : null })).filter((c) => c.id !== nœudId);
+  }, [structureProjet, nœudId]);
   const [onglet, setOnglet] = useState("suggestions");
   // « Interroger le livre » (26/11/2026) : panneau qui remplace le Co-pilote dans la colonne ; l'état du Co-pilote est conservé (le composant reste monté).
   const [livreOuvert, setLivreOuvert] = useState(false);

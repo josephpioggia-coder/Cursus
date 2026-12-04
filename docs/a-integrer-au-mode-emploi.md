@@ -200,3 +200,6 @@ Co-pilote (colonne de droite) › bouton « 📖 Interroger le livre ». Pose un
 
 ### Co-pilote : « Joindre un chapitre du livre » (04/12/2026)
 Dans le « + » de la zone de question du Co-pilote : 📖 « Joindre un chapitre du livre » ouvre la liste des chapitres ; le chapitre choisi est joint à CETTE question seulement (jusqu'à 40 000 caractères, au-delà il est tronqué et le dit). Compte parmi les 2 textes maximum par question. Le Co-pilote ne lit jamais un autre chapitre sans cela. Et « Analyser seulement les 8 000 premiers caractères » dans l'encadré orange quand le texte est trop long.
+
+### Co-pilote : chapitre cité = joint automatiquement (04/12/2026)
+Quand une question du Co-pilote cite « le chapitre 1 » (ou « chapitre deux ») ou le titre d'un chapitre (6 lettres minimum), ce chapitre est joint tout seul à la question (2 au plus, jusqu'à 40 000 caractères chacun). Il apparaît dans le fil comme pièce jointe. Case à décocher dans le « + » : « Joindre automatiquement un chapitre cité… » (mémorisé sur l'appareil).

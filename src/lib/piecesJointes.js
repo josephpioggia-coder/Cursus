@@ -102,3 +102,31 @@ export function mentionHistorique(message) {
   if (!Array.isArray(l) || !l.length) return "";
   return ` [pièce${l.length > 1 ? "s" : ""} jointe${l.length > 1 ? "s" : ""} : ${l.map((p) => `« ${p.nom} »`).join(", ")}]`;
 }
+
+const sansAccents = (x) => String(x || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[’‘`]/g, "'");
+const NOMBRES = { un: 1, une: 1, premier: 1, premiere: 1, deux: 2, second: 2, seconde: 2, deuxieme: 2, trois: 3, troisieme: 3, quatre: 4, quatrieme: 4, cinq: 5, cinquieme: 5, six: 6, sixieme: 6, sept: 7, septieme: 7, huit: 8, huitieme: 8, neuf: 9, neuvieme: 9, dix: 10, dixieme: 10 };
+
+/**
+ * Chapitres CITÉS dans une question (04/12/2026) : « le chapitre 1 », « chapitre deux », ou le titre d'un chapitre
+ * (≥ 6 caractères, mot entier). `chapitres` = [{ id, titre, type, rang }] (rang = n° d'ordre parmi les nœuds de type
+ * « chapitre »). Renvoie au plus `max` chapitres, dans l'ordre de citation. PUR.
+ */
+export function chapitresCites(question, chapitres, max = 2) {
+  const q = sansAccents(question);
+  const trouves = [];
+  const ajouter = (c, pos) => { if (c && !trouves.some((t) => t.c.id === c.id)) trouves.push({ c, pos }); };
+  for (const m of q.matchAll(/\bchapitres?\s+(\d{1,3}|[a-z]+)\b/g)) {
+    const n = /^\d+$/.test(m[1]) ? Number(m[1]) : NOMBRES[m[1]];
+    if (!n) continue;
+    // Le titre porte-t-il lui-même ce numéro ? (« Chapitre 1 — … ») sinon : n-ième chapitre.
+    const parTitre = chapitres.find((c) => new RegExp(`\\bchapitre\\s+${n}\\b`).test(sansAccents(c.titre)));
+    ajouter(parTitre || chapitres.find((c) => c.rang === n), m.index);
+  }
+  for (const c of chapitres) {
+    const t = sansAccents(c.titre).trim();
+    if (t.length < 6) continue;
+    const i = q.search(new RegExp(`(^|[^a-z0-9])${t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^a-z0-9]|$)`));
+    if (i !== -1) ajouter(c, i);
+  }
+  return trouves.sort((a, b) => a.pos - b.pos).slice(0, max).map((t) => t.c);
+}
