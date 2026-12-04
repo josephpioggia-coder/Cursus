@@ -2312,12 +2312,20 @@ export default function CopiloteIA({ texteActif = "", texteSélectionné = "", t
   // Texte du chapitre avec ses numéros de ligne (null si l'éditeur est masqué / non mesurable : texte simple).
   const lireTexteNuméroté = () => { try { return lecteurLignes?.current?.() || null; } catch { return null; } };
 
-  const analyser = useCallback(async (ongletCible) => {
+  // `debutSeulement` (04/12/2026) : analyse seulement les ~8000 premiers caractères (coupés à une fin de mot) quand le texte dépasse le seuil.
+  const analyser = useCallback(async (ongletCible, debutSeulement = false) => {
     const sourceTexte = obtenirSourceHTML();
-    const { texte } = extraireTexte(sourceTexte);
+    const { texte: texteComplet } = extraireTexte(sourceTexte);
+    const coupe = (x) => {
+      if (!debutSeulement || x.length <= 8000) return x;
+      const c = x.slice(0, 8000);
+      const i = c.search(/\s\S*$/);
+      return (i > 6000 ? c.slice(0, i) : c).trimEnd();
+    };
+    const texte = coupe(texteComplet);
     // Chapitre entier analysé : on envoie la version avec numéros de ligne (jamais pour « vérification », qui compare des citations au texte brut côté serveur).
     const numérotéAnalyse = sourceAnalyse === "chapitre" && ongletCible !== "vérification" ? lireTexteNuméroté() : null;
-    const texteEnvoyé = numérotéAnalyse || texte;
+    const texteEnvoyé = numérotéAnalyse ? coupe(numérotéAnalyse) : texte;
     const noteLignes = numérotéAnalyse ? NOTE_LIGNES(titreNœud) : "";
     if (compterMots(sourceTexte) < 20) {
       setErreur(e => ({ ...e, [ongletCible]: t("erreur.motsInsuffisants") }));
@@ -3294,6 +3302,10 @@ export default function CopiloteIA({ texteActif = "", texteSélectionné = "", t
             fontSize: 11.5, color: "#854F0B", marginBottom: 8, lineHeight: 1.5,
           }}>
             ⚠️ {t("selection.texteTropVolumineux", { count: sourceActuelleNettoyée.length.toLocaleString("fr-FR") })}
+            <button onClick={() => analyser(onglet, true)} disabled={enChargement || usageBloqué}
+              style={{ display: "block", width: "100%", marginTop: 8, padding: "7px", background: "#fff", color: "#854F0B", border: "0.5px solid #854F0B80", borderRadius: 7, fontSize: 12, fontWeight: 500, cursor: (enChargement || usageBloqué) ? "default" : "pointer", fontFamily: "inherit" }}>
+              ✂️ Analyser seulement les {SEUIL_AVERTISSEMENT.toLocaleString("fr-FR")} premiers caractères
+            </button>
           </div>
         )}
 
