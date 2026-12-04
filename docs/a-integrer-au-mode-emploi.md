@@ -225,3 +225,6 @@ Corrigé : Retour arrière / Suppr près d'un paragraphe vide n'ajoute plus de l
 
 ### Texte de référence : « ＋ Ajouter un texte » (04/12/2026)
 Dans le volet « Texte de référence », le bouton « ＋ Ajouter un texte » : on donne un titre, on colle le texte, on choisit dans la liste des parties / chapitres / scènes « Placer juste après » ; le texte devient un nouvel élément du livre au même niveau que celui choisi (sans choix : nouvelle partie à la fin). Il s'affiche ensuite dans le volet. Une ligne vide dans le texte collé = nouveau paragraphe.
+
+### Texte de référence : « 🧹 Lignes vides » et « ↺ Repartir du texte » (04/12/2026)
+Barre du volet : « 🧹 Lignes vides » supprime les lignes vides du volet (sans les marquer en rouge ; Ctrl+Z annule) ; « ↺ Repartir du texte » efface toutes les annotations du volet et recharge le texte actuel du chapitre (le vrai chapitre n'est jamais touché).
