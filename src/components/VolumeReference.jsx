@@ -101,7 +101,7 @@ function EditeurReference({ titre, nœudId, projetId, htmlDepart, baseHtml, coul
   // Le Co-pilote peut lire ce volet (texte annoté) sans que l'auteur·ice joigne le chapitre à la main.
   useEffect(() => {
     if (!editor) return undefined;
-    declarerReference({ id: nœudId, titre, lire: () => ({ texte: texteAnnote(editor.state.doc), annote: listerModifications(editor.state.doc).length > 0 }) });
+    declarerReference({ id: nœudId, titre, editor, lire: () => ({ texte: texteAnnote(editor.state.doc), annote: listerModifications(editor.state.doc).length > 0 }) });
     return () => effacerReference(nœudId);
   }, [editor, nœudId, titre]);
   // Dernier enregistrement à la fermeture / au changement de chapitre.

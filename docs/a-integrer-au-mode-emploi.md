@@ -213,3 +213,6 @@ Quand une question du Co-pilote cite « le chapitre 1 » (ou « chapitre deux »
 
 ## Co-pilote : lecture du volet « Texte de référence » (04/12/2026)
 Volet ouvert, le Co-pilote le lit automatiquement à chaque question, avec vos modifications (ajouts / suppressions) ; le vrai chapitre n'est pas modifié. Désactivable : « + » › case « Lire le volet… ». Consomme du quota comme une pièce jointe (jusqu'à 40 000 caractères).
+
+## Mise en forme dans le volet « Texte de référence » (04/12/2026)
+Cliquez dans le volet : les boutons de l'onglet Accueil (gras, italique, barré, surlignage, couleur…) s'appliquent alors au volet ; cliquez dans le chapitre pour qu'ils s'appliquent de nouveau au chapitre. Les autres onglets du ruban visent toujours le chapitre.

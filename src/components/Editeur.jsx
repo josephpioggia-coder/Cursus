@@ -33,6 +33,7 @@
  * chapitre, faute de réinitialisation explicite au changement de nœud.
  */
 
+import { abonnerReference, lireReference } from "../lib/voletReference.js";
 import { useEditor, EditorContent, ReactNodeViewRenderer, NodeViewWrapper } from "@tiptap/react";
 import { Node, mergeAttributes } from "@tiptap/core";
 import { TextSelection, EditorState } from "@tiptap/pm/state";
@@ -1666,6 +1667,7 @@ export default function Editeur({
   typeProjet = "non-fiction", // "fiction" | "non-fiction" — sert au Profil de lisibilité (récit ou non)
 }) {
   const [modeFocus, setModeFocus] = useState(false);
+
   // Mobile (24/10/2026, retour de Joseph : « la mise en page sur le GSM laisse peu de place pour le texte ») : en-tête sur UNE ligne
   // (les actions secondaires sont derrière « ⋯ »), barre d'outils réduite à l'essentiel (le reste derrière « Plus »), pied de page
   // compact, marges du texte réduites. Même seuil que App.jsx (≤ 768 px).
@@ -2031,6 +2033,28 @@ export default function Editeur({
       }, 2000);
     },
   });
+
+  // Barre / ruban « Accueil » : visent le volet « Texte de référence » quand c'est lui qui a le curseur (04/12/2026),
+  // sinon le chapitre. Retour au chapitre seulement quand on y reprend le focus (cliquer un bouton fait perdre le focus au volet).
+  const [refVoletEd, setRefVoletEd] = useState(() => lireReference()?.editor || null);
+  const [editeurVolet, setEditeurVolet] = useState(null);
+  const [, forcerBarre] = useState(0);
+  useEffect(() => abonnerReference(() => setRefVoletEd(lireReference()?.editor || null)), []);
+  useEffect(() => {
+    const ev = refVoletEd;
+    if (!ev) { setEditeurVolet(null); return undefined; }
+    const prendre = () => setEditeurVolet(ev);
+    const rafraichir = () => forcerBarre((n) => n + 1);
+    ev.on("focus", prendre); ev.on("transaction", rafraichir);
+    return () => { ev.off("focus", prendre); ev.off("transaction", rafraichir); };
+  }, [refVoletEd]);
+  useEffect(() => {
+    if (!editor) return undefined;
+    const reprendre = () => setEditeurVolet(null);
+    editor.on("focus", reprendre);
+    return () => editor.off("focus", reprendre);
+  }, [editor]);
+  const editeurBarre = editeurVolet && !editeurVolet.isDestroyed ? editeurVolet : editor;
   // Retrait du paragraphe sous le curseur (pour placer le triangle de la règle) : lui-même, sinon celui du style Normal.
   useEffect(() => {
     if (!editor) return;
@@ -2800,10 +2824,10 @@ export default function Editeur({
 
       {/* ── Barre d'outils ── */}
       {mobile || modeFocus ? (
-        <BarreOutils editor={editor} modeFocus={modeFocus} mobile={mobile} onToggleFocus={() => setModeFocus(!modeFocus)} />
+        <BarreOutils editor={editeurBarre} modeFocus={modeFocus} mobile={mobile} onToggleFocus={() => setModeFocus(!modeFocus)} />
       ) : (
         <RubanEditeur couleur={projetCouleur} actions={actionsRuban} controles={{ format: formatSelectJSX, lecture: <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "nowrap", whiteSpace: "nowrap" }}>{lectureJSX}</div> }}
-          accueil={<BarreOutils editor={editor} modeFocus={modeFocus} mobile={mobile} onToggleFocus={() => setModeFocus(!modeFocus)} />} lectureSeule={lectureSeule} />
+          accueil={<BarreOutils editor={editeurBarre} modeFocus={modeFocus} mobile={mobile} onToggleFocus={() => setModeFocus(!modeFocus)} />} lectureSeule={lectureSeule} />
       )}
 
       {/* ── Zone centrale : éditeur + historique ── */}
