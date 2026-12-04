@@ -42,7 +42,7 @@ export const REGLES = [
   },
   {
     id: "espaces", defaut: true,
-    label: "Espaces multiples → une seule espace",
+    label: "Plusieurs espaces d'affilée → une seule",
     trouver: (t) => parMotif(t, /[ \t]{2,}/u, (m) => ({ de: m.index, à: m.index + m[0].length, remplacement: " " })),
   },
   {
@@ -52,7 +52,7 @@ export const REGLES = [
   },
   {
     id: "apresPonct", defaut: true,
-    label: "Espace manquante après , ; ! ? entre deux lettres : « mot,suite » → « mot, suite »",
+    label: "Pas d'espace après , ; ! ? entre deux lettres : « mot,suite » → « mot, suite »",
     trouver: (t) => parMotif(t, /(?<=\p{L})[,;!?](?=\p{L})/u, (m) => ({ de: m.index + 1, à: m.index + 1, remplacement: " " })),
   },
   {
@@ -89,6 +89,24 @@ export const REGLES = [
   },
 ];
 
+// ─── Règles personnelles (créées par l'auteur·ice : « chercher X, remplacer par Y ») ───
+const échapperRe = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+let reglesPerso = [];
+/** @param liste [{ id, cherche, remplace, motEntier, casse }] — texte LITTÉRAL (pas d'expression régulière). */
+export function definirReglesPerso(liste) {
+  reglesPerso = (liste || []).filter((r) => r && r.id && typeof r.cherche === "string" && r.cherche.length > 0).map((r) => {
+    const noyau = échapperRe(r.cherche);
+    const motif = new RegExp(r.motEntier ? `(?<![\\p{L}\\p{N}])${noyau}(?![\\p{L}\\p{N}])` : noyau, r.casse ? "u" : "iu");
+    return {
+      id: r.id, perso: true, defaut: true, cherche: r.cherche, remplace: r.remplace ?? "", motEntier: !!r.motEntier, casse: !!r.casse,
+      label: `« ${r.cherche} » → « ${r.remplace ?? ""} »`,
+      trouver: (t) => parMotif(t, motif, (m) => ({ de: m.index, à: m.index + m[0].length, remplacement: r.remplace ?? "" })),
+    };
+  });
+  return reglesPerso;
+}
+const toutesLesRegles = () => [...REGLES, ...reglesPerso];
+
 /** Signalements : ponctuation douteuse, JAMAIS corrigée automatiquement. */
 export const SIGNALEMENTS = [
   { id: "deuxPoints", label: "Deux points « .. » isolés (ellipse ou faute de frappe ?)", motif: /(?<!\.)\.\.(?!\.)/u },
@@ -105,12 +123,13 @@ export const SIGNALEMENTS = [
  */
 export function analyserTypographie(segments, actives) {
   const brut = [];
-  for (const regle of REGLES) {
+  const toutes = toutesLesRegles();
+  for (const regle of toutes) {
     if (!actives.has(regle.id)) continue;
     for (const s of segments) {
       for (const c of regle.trouver(s.texte)) {
         brut.push({
-          regle: regle.id, priorite: REGLES.indexOf(regle),
+          regle: regle.id, priorite: toutes.indexOf(regle),
           de: s.pos + c.de, à: s.pos + c.à, remplacement: c.remplacement,
           avant: s.texte.slice(c.de, c.à),
           contexte: extrait(s.texte, c.de, c.à),
