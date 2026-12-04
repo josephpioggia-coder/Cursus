@@ -41,7 +41,7 @@ export const Suppression = Mark.create({
   },
 });
 
-const cleSuivi = new PluginKey("suiviModifications");
+export const cleSuivi = new PluginKey("suiviModifications");
 
 /** Ajoute `marque` à tout le contenu en ligne d'un fragment (et retire la marque `suppression` du texte ajouté). */
 function marquerFragment(frag, marque, schema) {

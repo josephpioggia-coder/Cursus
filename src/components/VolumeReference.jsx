@@ -24,7 +24,7 @@ import TextAlign from "@tiptap/extension-text-align";
 import { aplatirPlan } from "../lib/planDuLivre.js";
 import { PoliceEtTaille, Indice, Exposant } from "../lib/miseEnFormeEditeur.js";
 import {
-  Ajout, Suppression, SuiviModifications, COULEUR_SUIVI,
+  Ajout, Suppression, SuiviModifications, COULEUR_SUIVI, cleSuivi,
   listerModifications, resoudreModifications, texteFinal, texteAnnote,
 } from "../lib/suiviModifications.js";
 import { revisionsReferenceAPI } from "../lib/api.js";
@@ -139,6 +139,24 @@ function EditeurReference({ titre, nœudId, projetId, htmlDepart, baseHtml, coul
       editor.view.dispatch(resoudreModifications(editor.state, accepter, m.de, m.a));
     }
   };
+  // Retire les paragraphes vides (hérités d'anciennes frappes) : suppression RÉELLE, hors suivi. Ctrl+Z l'annule.
+  const retirerLignesVides = () => {
+    if (!editor) return;
+    const vides = [];
+    editor.state.doc.forEach((n, pos) => {
+      if (n.type.name === "paragraph" && n.textContent.trim() === "" && !n.content.content.some((c) => !c.isText)) vides.push([pos, pos + n.nodeSize]);
+    });
+    if (!vides.length) { window.alert("Aucune ligne vide dans ce volet."); return; }
+    if (vides.length >= editor.state.doc.childCount) vides.pop();
+    const tr = editor.state.tr;
+    for (const [a, b] of vides.reverse()) tr.delete(a, b);
+    tr.setMeta(cleSuivi, true);
+    editor.view.dispatch(tr);
+  };
+  const repartirIci = () => {
+    if (!window.confirm("Repartir du texte actuel du chapitre ? Toutes les annotations de ce volet seront perdues (le chapitre lui-même n'est pas touché).")) return;
+    clearTimeout(minuteur.current); enAttente.current = false; onRepartir();
+  };
   const copierFinal = async () => {
     if (!editor) return;
     try { await navigator.clipboard.writeText(texteFinal(editor.state.doc)); setCopié(true); setTimeout(() => setCopié(false), 2000); } catch { /* ignoré */ }
@@ -163,6 +181,8 @@ function EditeurReference({ titre, nœudId, projetId, htmlDepart, baseHtml, coul
         <button style={bouton(!!mCourante)} disabled={!mCourante} onClick={() => résoudre(false, false)} title="Annuler cette modification (dans la copie)">✖ Rejeter</button>
         <button style={bouton(mods.length > 0)} disabled={!mods.length} onClick={() => résoudre(true, true)}>Tout accepter</button>
         <button style={bouton(mods.length > 0)} disabled={!mods.length} onClick={() => résoudre(false, true)}>Tout rejeter</button>
+        <button style={bouton()} onClick={retirerLignesVides} title="Supprime les lignes vides de ce volet (sans les marquer en rouge)">🧹 Lignes vides</button>
+        <button style={bouton()} onClick={repartirIci} title="Efface les annotations et recharge le texte actuel du chapitre">↺ Repartir du texte</button>
         <button style={bouton()} onClick={copierFinal} title="Copie le texte tel qu'il serait si toutes les modifications étaient acceptées">{copié ? "Copié !" : "📋 Copier la version corrigée"}</button>
       </div>
       <div style={{ padding: "4px 12px", fontSize: 11, color: "#666", background: "#fafafa", borderBottom: "0.5px solid #eee", flexShrink: 0, display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
