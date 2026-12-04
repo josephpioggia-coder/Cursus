@@ -56,3 +56,8 @@ const l = listerModifications(doc('<p>a <span data-suivi="suppression">bb</span>
 verifie("liste des modifications", l.length === 2 && l[0].type === "suppression" && l[1].texte === "cc", JSON.stringify(l));
 verifie("texte final", texteFinal(doc('<p>a <span data-suivi="suppression">bb</span><span data-suivi="ajout">cc</span> d</p>')) === "a cc d", texteFinal(doc('<p>a <span data-suivi="suppression">bb</span><span data-suivi="ajout">cc</span> d</p>')));
 process.exit(echecs ? 1 : 0);
+
+// Paragraphe vide : le supprimer (Retour arrière au début du suivant) ne doit JAMAIS ajouter une ligne ; il s'efface vraiment.
+{ const dv = doc("<p>abc</p><p></p><p>def</p>"); const t = new Transform(dv); t.join(5); const rr = calculerDocumentSuivi(dv, t.doc, "");
+  verifie("paragraphe vide supprimé sans ligne ajoutée", rendu(rr.doc) === "abc|def" || rendu(rr.doc) === "|abc|def", rendu(rr.doc)); }
+if (echecs) { console.log(echecs + " échec(s)"); process.exit(1); }

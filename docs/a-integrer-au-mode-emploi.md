@@ -219,3 +219,6 @@ Le volet s'ouvre à gauche du texte, sous le même ruban. Cliquez dans le volet 
 
 ## Travailler sur deux chapitres en même temps (04/12/2026)
 Avec le volet « Texte de référence » à gauche, cliquez dans le volet ou dans le chapitre : l'Accueil (mise en forme), Copier tout, Lire à voix haute, Statistiques, Profil de lisibilité, Vérifier le fond et Vérifier les faits s'appliquent au texte où se trouve votre curseur. Correction rapide, Nettoyage mécanique, Rechercher/remplacer et les insertions (image, note, saut de page) restent réservés au chapitre.
+
+### Texte de référence : ligne vide impossible à effacer (04/12/2026)
+Corrigé : Retour arrière / Suppr près d'un paragraphe vide n'ajoute plus de ligne vide ; une ligne vide déjà présente s'efface normalement. Après mise à jour, faire Ctrl+F5.
