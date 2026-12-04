@@ -216,3 +216,6 @@ Volet ouvert, le Co-pilote le lit automatiquement à chaque question, avec vos m
 
 ## Mise en forme dans le volet « Texte de référence » (04/12/2026)
 Le volet s'ouvre à gauche du texte, sous le même ruban. Cliquez dans le volet : les boutons de l'onglet Accueil (gras, italique, barré, surlignage, couleur…) s'appliquent alors au volet ; cliquez dans le chapitre pour qu'ils s'appliquent de nouveau au chapitre. Les autres onglets du ruban visent toujours le chapitre.
+
+## Travailler sur deux chapitres en même temps (04/12/2026)
+Avec le volet « Texte de référence » à gauche, cliquez dans le volet ou dans le chapitre : l'Accueil (mise en forme), Copier tout, Lire à voix haute, Statistiques, Profil de lisibilité, Vérifier le fond et Vérifier les faits s'appliquent au texte où se trouve votre curseur. Correction rapide, Nettoyage mécanique, Rechercher/remplacer et les insertions (image, note, saut de page) restent réservés au chapitre.
