@@ -188,12 +188,25 @@ function EditeurReference({ titre, nœudId, projetId, htmlDepart, baseHtml, coul
 }
 
 /** Volet complet : choix du chapitre, chargement de la copie annotée, éditeur. */
-export default function VolumeReference({ structureProjet, nœudActifId, projetId, couleur = "#1D9E75", onFermer, largeur }) {
+export default function VolumeReference({ structureProjet, nœudActifId, projetId, couleur = "#1D9E75", onFermer, largeur, onAjouterTexte }) {
   const chapitres = useMemo(() => aplatirPlan(structureProjet).filter((c) => c.id !== nœudActifId), [structureProjet, nœudActifId]);
   const [choixId, setChoixId] = useState(() => {
     try { return localStorage.getItem(cleChoix(projetId)) || ""; } catch { return ""; }
   });
   const choisi = chapitres.find((c) => c.id === choixId) || null;
+  // « Ajouter un texte » : titre + texte collé, placé après l'élément choisi dans la liste des parties / chapitres / scènes.
+  const tousLesNoeuds = useMemo(() => aplatirPlan(structureProjet), [structureProjet]);
+  const [ajout, setAjout] = useState(null); // null | { titre, texte, apres, occupe, erreur }
+  const ouvrirAjout = () => setAjout({ titre: "", texte: "", apres: tousLesNoeuds.length ? tousLesNoeuds[tousLesNoeuds.length - 1].id : "", occupe: false, erreur: "" });
+  const validerAjout = async () => {
+    if (!ajout.titre.trim()) { setAjout({ ...ajout, erreur: "Donnez un titre." }); return; }
+    if (!ajout.texte.trim()) { setAjout({ ...ajout, erreur: "Collez ou tapez le texte." }); return; }
+    setAjout({ ...ajout, occupe: true, erreur: "" });
+    const r = await onAjouterTexte({ titre: ajout.titre, texte: ajout.texte, aprèsId: ajout.apres || null });
+    if (r?.error) { setAjout((a) => ({ ...a, occupe: false, erreur: "Impossible d'ajouter : " + (r.error.message || "erreur") })); return; }
+    if (r?.data?.id) choisir(r.data.id);
+    setAjout(null);
+  };
   const [charge, setCharge] = useState(null);   // { id, html, base } une fois la copie lue
   const [version, setVersion] = useState(0);    // incrémenté pour relire (après « Repartir »)
 
@@ -243,10 +256,31 @@ export default function VolumeReference({ structureProjet, nœudActifId, projetI
           <option value="">— Choisir un chapitre —</option>
           {chapitres.map((c) => <option key={c.id} value={c.id}>{"  ".repeat(c.niveau)}{c.titre || "(sans titre)"}</option>)}
         </select>
+        {onAjouterTexte && <button onClick={ouvrirAjout} title="Ajouter un texte au livre (titre + texte, à l'endroit de votre choix)" style={{ fontSize: 12, padding: "4px 8px", borderRadius: 6, border: "0.5px solid #ccc", background: "#fff", cursor: "pointer", whiteSpace: "nowrap", fontFamily: "inherit" }}>＋ Ajouter un texte</button>}
         <button onClick={onFermer} aria-label="Fermer le volet de référence" title="Fermer (les annotations restent enregistrées)"
           style={{ border: "none", background: "none", fontSize: 16, cursor: "pointer", color: "#666" }}>✕</button>
       </div>
-      {!choisi ? (
+      {ajout ? (
+        <div style={{ padding: 14, display: "flex", flexDirection: "column", gap: 8, overflowY: "auto", minHeight: 0 }}>
+          <b style={{ fontSize: 13 }}>Ajouter un texte au livre</b>
+          <input value={ajout.titre} onChange={(e) => setAjout({ ...ajout, titre: e.target.value })} placeholder="Titre" aria-label="Titre du texte"
+            style={{ fontSize: 14, padding: "6px 8px", borderRadius: 6, border: "0.5px solid #ccc", fontFamily: "inherit" }} />
+          <textarea value={ajout.texte} onChange={(e) => setAjout({ ...ajout, texte: e.target.value })} placeholder="Collez ou tapez le texte ici (une ligne vide = nouveau paragraphe)" aria-label="Texte à ajouter" rows={10}
+            style={{ fontSize: 14, padding: "6px 8px", borderRadius: 6, border: "0.5px solid #ccc", fontFamily: "inherit", resize: "vertical" }} />
+          <label style={{ fontSize: 12, color: "#555" }}>Placer juste après :
+            <select value={ajout.apres} onChange={(e) => setAjout({ ...ajout, apres: e.target.value })} style={{ display: "block", width: "100%", marginTop: 3, fontSize: 13, padding: "5px 6px", borderRadius: 6, border: "0.5px solid #ccc", fontFamily: "inherit" }}>
+              <option value="">— À la fin du livre (nouvelle partie) —</option>
+              {tousLesNoeuds.map((c) => <option key={c.id} value={c.id}>{"  ".repeat(c.niveau)}{c.titre || "(sans titre)"}</option>)}
+            </select>
+          </label>
+          <div style={{ fontSize: 11, color: "#777" }}>Le texte devient un nouvel élément du livre, au même niveau que celui choisi.</div>
+          {ajout.erreur && <div style={{ fontSize: 12, color: "#b3261e" }}>{ajout.erreur}</div>}
+          <div style={{ display: "flex", gap: 8 }}>
+            <button onClick={validerAjout} disabled={ajout.occupe} style={{ padding: "6px 12px", borderRadius: 6, border: "none", background: couleur, color: "#fff", cursor: "pointer", fontFamily: "inherit" }}>{ajout.occupe ? "Ajout…" : "Ajouter au livre"}</button>
+            <button onClick={() => setAjout(null)} disabled={ajout.occupe} style={{ padding: "6px 12px", borderRadius: 6, border: "0.5px solid #ccc", background: "#fff", cursor: "pointer", fontFamily: "inherit" }}>Annuler</button>
+          </div>
+        </div>
+      ) : !choisi ? (
         <div style={{ padding: 18, fontSize: 13, color: "#666", lineHeight: 1.6 }}>
           Choisissez un chapitre à afficher à côté de celui que vous écrivez.
           <br /><br />

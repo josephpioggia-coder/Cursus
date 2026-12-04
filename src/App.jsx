@@ -2330,6 +2330,37 @@ function AppConnectée({ user, déconnecter, espaceActif, onChangerEspace }) {
     return { error };
   }, [projetActifId]);
 
+  // Volet « Texte de référence » › « Ajouter un texte » : crée un nouveau nœud (titre + texte collé) juste APRÈS un nœud existant,
+  // au même niveau (même parent), puis renumérote les frères. → { data } | { error }
+  const ajouterTexteAuLivre = useCallback(async ({ titre, texte, aprèsId, type }) => {
+    const proj = projets.find((p) => p.id === projetActifId);
+    if (!proj) return { error: { message: "Projet introuvable" } };
+    const trouver = (liste, parent) => {
+      const i = liste.findIndex((n) => n.id === aprèsId);
+      if (i !== -1) return { fratrie: liste, i, parentId: parent };
+      for (const n of liste) { const r = trouver(n.enfants || [], n.id); if (r) return r; }
+      return null;
+    };
+    const pos = aprèsId ? trouver(proj.structure || [], null) : null;
+    const fratrie = pos ? pos.fratrie : (proj.structure || []);
+    const parentId = pos ? pos.parentId : null;
+    const typeRéel = type || (pos ? fratrie[pos.i].type : "partie") || "chapitre";
+    const échapper = (x) => x.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    const html = String(texte || "").replace(/\r\n?/g, "\n").split(/\n{2,}/).map((b) => b.trim()).filter(Boolean)
+      .map((b) => `<p>${échapper(b).replace(/\n/g, "<br>")}</p>`).join("");
+    const { data, error } = await nœudsAPI.créer({ type: typeRéel, titre: titre.trim(), ordre: 0, parentId, texte: html }, proj.id);
+    if (error || !data) { journaliserErreur("App:ajouterTexteAuLivre", error?.message || "création sans erreur explicite", proj.id); return { error: error || { message: "Création impossible" } }; }
+    const nouveau = { id: data.id, type: data.type, titre: data.titre, texte: data.texte || html, zone: data.zone || "corps", enfants: [] };
+    const idx = pos ? pos.i + 1 : fratrie.length;
+    const nouvelle = [...fratrie.slice(0, idx), nouveau, ...fratrie.slice(idx)].map((n, k) => ({ ...n, ordre: k + 1 }));
+    const aChanger = nouvelle.filter((n, k) => n.id === nouveau.id || (fratrie.find((f) => f.id === n.id)?.ordre ?? -1) !== n.ordre).map((n) => ({ id: n.id, ordre: n.ordre }));
+    const r = await nœudsAPI.réordonner(aChanger);
+    if (r.error) journaliserErreur("App:ajouterTexteAuLivre:ordre", r.error.message, proj.id);
+    const remplacer = (liste, pid) => (pid === parentId ? nouvelle : liste.map((n) => ({ ...n, enfants: remplacer(n.enfants || [], n.id) })));
+    setProjets((prev) => prev.map((p) => (p.id === proj.id ? { ...p, structure: remplacer(p.structure || [], null) } : p)));
+    return { data: nouveau, ordreNonEnregistré: !!r.error };
+  }, [projets, projetActifId]);
+
   const totalMots = projets.reduce((acc, p) => acc + totalMotsProjet(p.structure), 0);
 
   return (
@@ -3070,6 +3101,7 @@ function AppConnectée({ user, déconnecter, espaceActif, onChangerEspace }) {
                   projetId={projetActif.id}
                   couleur={projetActif.couleur}
                   onFermer={() => setVoletRefOuvert(false)}
+                  onAjouterTexte={ajouterTexteAuLivre}
                 />
               ) : null}
             />

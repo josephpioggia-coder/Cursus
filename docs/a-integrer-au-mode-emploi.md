@@ -222,3 +222,6 @@ Avec le volet « Texte de référence » à gauche, cliquez dans le volet ou dan
 
 ### Texte de référence : ligne vide impossible à effacer (04/12/2026)
 Corrigé : Retour arrière / Suppr près d'un paragraphe vide n'ajoute plus de ligne vide ; une ligne vide déjà présente s'efface normalement. Après mise à jour, faire Ctrl+F5.
+
+### Texte de référence : « ＋ Ajouter un texte » (04/12/2026)
+Dans le volet « Texte de référence », le bouton « ＋ Ajouter un texte » : on donne un titre, on colle le texte, on choisit dans la liste des parties / chapitres / scènes « Placer juste après » ; le texte devient un nouvel élément du livre au même niveau que celui choisi (sans choix : nouvelle partie à la fin). Il s'affiche ensuite dans le volet. Une ligne vide dans le texte collé = nouveau paragraphe.
