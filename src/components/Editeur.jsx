@@ -33,6 +33,8 @@
  * chapitre, faute de réinitialisation explicite au changement de nœud.
  */
 
+import { abonnerReference, lireReference } from "../lib/voletReference.js";
+import { texteFinal } from "../lib/suiviModifications.js";
 import { useEditor, EditorContent, ReactNodeViewRenderer, NodeViewWrapper } from "@tiptap/react";
 import { Node, mergeAttributes } from "@tiptap/core";
 import { TextSelection, EditorState } from "@tiptap/pm/state";
@@ -1638,6 +1640,7 @@ function IndicateurSauvegarde({ état, court = false }) {
 // ─── Composant principal : Éditeur ───────────────────────────────────────────────
 
 export default function Editeur({
+  voletReference = null,   // volet « Texte de référence » (JSX) affiché à gauche du texte
   nœud,                    // { id, titre, type, texte } — nœud actif
   projetCouleur = "#7F77DD",
   projetTitre = "",
@@ -1666,6 +1669,7 @@ export default function Editeur({
   typeProjet = "non-fiction", // "fiction" | "non-fiction" — sert au Profil de lisibilité (récit ou non)
 }) {
   const [modeFocus, setModeFocus] = useState(false);
+
   // Mobile (24/10/2026, retour de Joseph : « la mise en page sur le GSM laisse peu de place pour le texte ») : en-tête sur UNE ligne
   // (les actions secondaires sont derrière « ⋯ »), barre d'outils réduite à l'essentiel (le reste derrière « Plus »), pied de page
   // compact, marges du texte réduites. Même seuil que App.jsx (≤ 768 px).
@@ -2031,6 +2035,35 @@ export default function Editeur({
       }, 2000);
     },
   });
+
+  // Barre / ruban « Accueil » : visent le volet « Texte de référence » quand c'est lui qui a le curseur (04/12/2026),
+  // sinon le chapitre. Retour au chapitre seulement quand on y reprend le focus (cliquer un bouton fait perdre le focus au volet).
+  const [refVoletEd, setRefVoletEd] = useState(() => lireReference()?.editor || null);
+  const [editeurVolet, setEditeurVolet] = useState(null);
+  const [, forcerBarre] = useState(0);
+  useEffect(() => abonnerReference(() => setRefVoletEd(lireReference()?.editor || null)), []);
+  useEffect(() => {
+    const ev = refVoletEd;
+    if (!ev) { setEditeurVolet(null); return undefined; }
+    const prendre = () => setEditeurVolet(ev);
+    const rafraichir = () => forcerBarre((n) => n + 1);
+    ev.on("focus", prendre); ev.on("transaction", rafraichir);
+    return () => { ev.off("focus", prendre); ev.off("transaction", rafraichir); };
+  }, [refVoletEd]);
+  useEffect(() => {
+    if (!editor) return undefined;
+    const reprendre = () => setEditeurVolet(null);
+    editor.on("focus", reprendre);
+    return () => editor.off("focus", reprendre);
+  }, [editor]);
+  const editeurBarre = editeurVolet && !editeurVolet.isDestroyed ? editeurVolet : editor;
+  const editeurBarreRef = useRef(editeurBarre);
+  editeurBarreRef.current = editeurBarre;
+  // Outils du ruban qui peuvent viser le volet de référence (04/12/2026) : la cible est figée à l'ouverture de l'outil.
+  const [cibleOutil, setCibleOutil] = useState(null);
+  const viseVolet = () => { const ed = editeurBarreRef.current; setCibleOutil(ed && ed !== editor ? { ed, id: lireReference()?.id || null } : null); };
+  const edOutil = cibleOutil && !cibleOutil.ed.isDestroyed ? cibleOutil.ed : editor;
+  const idOutil = cibleOutil && !cibleOutil.ed.isDestroyed && cibleOutil.id ? cibleOutil.id : nœud?.id;
   // Retrait du paragraphe sous le curseur (pour placer le triangle de la règle) : lui-même, sinon celui du style Normal.
   useEffect(() => {
     if (!editor) return;
@@ -2385,10 +2418,11 @@ export default function Editeur({
   // Lecture à voix haute (01/10/2026) — lit la sélection en cours dans
   // l'éditeur si elle n'est pas vide, sinon tout le texte du chapitre.
   const obtenirTexteLecture = useCallback(() => {
-    if (!editor) return "";
-    const { from, to, empty } = editor.state.selection;
-    if (!empty) return editor.state.doc.textBetween(from, to, "\n");
-    return editor.getText();
+    const ed = editeurBarreRef.current || editor;
+    if (!ed) return "";
+    const { from, to, empty } = ed.state.selection;
+    if (!empty) return ed.state.doc.textBetween(from, to, "\n");
+    return ed !== editor ? texteFinal(ed.state.doc) : ed.getText();
   }, [editor]);
 
   const basculerLecture = useCallback(() => {
@@ -2445,9 +2479,9 @@ export default function Editeur({
     rechercher: { onClick: () => ouvrirRecherche("chapitre") },
     atteindre: { onClick: () => ouvrirRecherche("atteindre") },
     entetes: { onClick: () => setEntetesOuvert(true) },
-    statistiques: { onClick: () => setStatsOuvert(true) },
+    statistiques: { onClick: () => { viseVolet(); setStatsOuvert(true); } },
     saut_page: { onClick: () => editor?.commands.insererSautDePage(), desactive: lectureSeule },
-    copier: { onClick: () => { navigator.clipboard?.writeText(editor?.getText() || ""); setTexteCopié(true); setTimeout(() => setTexteCopié(false), 2000); }, libelle: texteCopié ? "Copié !" : undefined, actif: texteCopié },
+    copier: { onClick: () => { const ed = editeurBarreRef.current || editor; navigator.clipboard?.writeText(ed === editor ? (editor?.getText() || "") : texteFinal(ed.state.doc)); setTexteCopié(true); setTimeout(() => setTexteCopié(false), 2000); }, libelle: texteCopié ? "Copié !" : undefined, actif: texteCopié },
     photo: { onClick: () => setPhotoOuverte(true), desactive: lectureSeule },
     image: { onClick: () => window.dispatchEvent(new CustomEvent("cursus-inserer-image")), desactive: lectureSeule },
     styles: { onClick: () => setGalerieOuverte(true) },
@@ -2457,9 +2491,9 @@ export default function Editeur({
     note: { onClick: () => editor?.chain().focus().insertContent({ type: "note", attrs: { texte: "" } }).run(), desactive: lectureSeule },
     table_matieres: { onClick: () => "La table des matières se génère automatiquement à l'export Word (Parties, Chapitres, Scènes)." },
     correction: { onClick: () => setCorrectionOuverte(true), desactive: lectureSeule },
-    fond: { onClick: () => setAvisOuvert(true), desactive: lectureSeule },
-    faits: { onClick: () => setVérificationOuverte(true), desactive: lectureSeule },
-    profil: { onClick: () => setProfilOuvert(true), desactive: lectureSeule },
+    fond: { onClick: () => { viseVolet(); setAvisOuvert(true); }, desactive: lectureSeule },
+    faits: { onClick: () => { viseVolet(); setVérificationOuverte(true); }, desactive: lectureSeule },
+    profil: { onClick: () => { viseVolet(); setProfilOuvert(true); }, desactive: lectureSeule },
     nettoyage: { onClick: () => setNettoyageOuvert(true), desactive: lectureSeule },
     historique: { onClick: () => setVoirHistorique(!voirHistorique), actif: voirHistorique, libelle: `Historique (${historique.length})` },
     lire: { onClick: basculerLecture },
@@ -2752,11 +2786,11 @@ export default function Editeur({
       )}
 
       {statsOuvert && editor && (
-        <StatistiquesTexte editor={editor} noeuds={aplatirStructure(structureProjet)} noeudId={nœud?.id} couleur={projetCouleur} mobile={mobile} onFermer={() => setStatsOuvert(false)} />
+        <StatistiquesTexte editor={edOutil} noeuds={aplatirStructure(structureProjet)} noeudId={idOutil} couleur={projetCouleur} mobile={mobile} onFermer={() => setStatsOuvert(false)} />
       )}
 
       {profilOuvert && editor && (
-        <ProfilLisibilite editor={editor} noeudId={nœud?.id} onUsage={(action, nb) => noterUsageIA({ projetId: nœud?.projet_id, noeudId: nœud?.id, outil: "profil_lisibilite", action, nb })} couleur={projetCouleur} typeProjet={typeProjet} onFermer={() => setProfilOuvert(false)} />
+        <ProfilLisibilite editor={edOutil} noeudId={idOutil} onUsage={(action, nb) => noterUsageIA({ projetId: nœud?.projet_id, noeudId: nœud?.id, outil: "profil_lisibilite", action, nb })} couleur={projetCouleur} typeProjet={typeProjet} onFermer={() => setProfilOuvert(false)} />
       )}
 
       {photoOuverte && editor && (
@@ -2768,11 +2802,11 @@ export default function Editeur({
       )}
 
       {avisOuvert && editor && (
-        <AvisSurLeFond editor={editor} noeudId={nœud?.id} onUsage={(action, nb) => noterUsageIA({ projetId: nœud?.projet_id, noeudId: nœud?.id, outil: "avis_fond", action, nb })} couleur={projetCouleur} onFermer={() => setAvisOuvert(false)} />
+        <AvisSurLeFond editor={edOutil} noeudId={idOutil} onUsage={(action, nb) => noterUsageIA({ projetId: nœud?.projet_id, noeudId: nœud?.id, outil: "avis_fond", action, nb })} couleur={projetCouleur} onFermer={() => setAvisOuvert(false)} />
       )}
 
       {vérificationOuverte && editor && (
-        <VerifierLeFond editor={editor} noeudId={nœud?.id} onUsage={(action, nb) => noterUsageIA({ projetId: nœud?.projet_id, noeudId: nœud?.id, outil: "verifier_le_fond", action, nb })} couleur={projetCouleur} onFermer={() => setVérificationOuverte(false)} />
+        <VerifierLeFond editor={edOutil} noeudId={idOutil} onUsage={(action, nb) => noterUsageIA({ projetId: nœud?.projet_id, noeudId: nœud?.id, outil: "verifier_le_fond", action, nb })} couleur={projetCouleur} onFermer={() => setVérificationOuverte(false)} />
       )}
 
       {rechercheOuverte && (
@@ -2800,14 +2834,19 @@ export default function Editeur({
 
       {/* ── Barre d'outils ── */}
       {mobile || modeFocus ? (
-        <BarreOutils editor={editor} modeFocus={modeFocus} mobile={mobile} onToggleFocus={() => setModeFocus(!modeFocus)} />
+        <BarreOutils editor={editeurBarre} modeFocus={modeFocus} mobile={mobile} onToggleFocus={() => setModeFocus(!modeFocus)} />
       ) : (
         <RubanEditeur couleur={projetCouleur} actions={actionsRuban} controles={{ format: formatSelectJSX, lecture: <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "nowrap", whiteSpace: "nowrap" }}>{lectureJSX}</div> }}
-          accueil={<BarreOutils editor={editor} modeFocus={modeFocus} mobile={mobile} onToggleFocus={() => setModeFocus(!modeFocus)} />} lectureSeule={lectureSeule} />
+          accueil={<BarreOutils editor={editeurBarre} modeFocus={modeFocus} mobile={mobile} onToggleFocus={() => setModeFocus(!modeFocus)} />} lectureSeule={lectureSeule} />
       )}
 
       {/* ── Zone centrale : éditeur + historique ── */}
       <div style={{ flex: 1, minHeight: 0, display: "flex", overflow: "hidden" }}>
+
+        {/* Volet « Texte de référence » : À GAUCHE du texte, sous le même ruban (04/12/2026) */}
+        {voletReference && !modeFocus && (
+          <div style={{ flex: "0 0 42%", minWidth: 0, minHeight: 0, display: "flex", borderRight: "0.5px solid #e5e5e5" }}>{voletReference}</div>
+        )}
 
         {/* Zone d'écriture */}
         <div style={{

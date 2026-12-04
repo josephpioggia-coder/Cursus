@@ -74,6 +74,16 @@ export function pieceChapitre(titre, texteBrut) {
   return { id: `pj-${Date.now()}-${++compteur}`, nom: titre || "chapitre", type: "texte", chapitre: true, texte: tronque ? texte.slice(0, MAX_CARACTERES_CHAPITRE) : texte, caracteres: texte.length, tronque, limite: MAX_CARACTERES_CHAPITRE };
 }
 
+/**
+ * Pièce « texte » faite du volet « Texte de référence » (04/12/2026) : copie de travail ANNOTÉE par l'auteur·ice.
+ * `[+…+]` = ajouté, `[-…-]` = supprimé dans le volet ; le vrai chapitre n'est pas modifié.
+ */
+export function pieceReference(titre, texteAnnote, annote) {
+  const texte = String(texteAnnote || "").trim();
+  const tronque = texte.length > MAX_CARACTERES_CHAPITRE;
+  return { id: `pj-${Date.now()}-${++compteur}`, nom: titre || "chapitre", type: "texte", chapitre: true, reference: true, annote: !!annote, texte: tronque ? texte.slice(0, MAX_CARACTERES_CHAPITRE) : texte, caracteres: texte.length, tronque, limite: MAX_CARACTERES_CHAPITRE };
+}
+
 /** Images à joindre à l'appel : [{ media_type, data }]. */
 export function imagesPourAppel(pieces) {
   return (pieces || []).filter((p) => p.type === "image").map((p) => ({ media_type: p.media_type, data: p.data }));
@@ -85,6 +95,12 @@ export function blocPiecesJointes(pieces) {
   const parties = pieces.map((p) => {
     if (p.type === "image") return `- image « ${p.nom} » (jointe à ce message en bloc image : observe-la)`;
     const coupe = p.tronque ? ` — TEXTE TRONQUÉ : seuls les ${p.limite || MAX_CARACTERES_TEXTE} premiers caractères sur ${p.caracteres} sont fournis` : "";
+    if (p.reference) {
+      const regle = p.annote
+        ? " — COPIE DE TRAVAIL du volet « Texte de référence » : [+texte+] = ajouté par l'auteur·ice, [-texte-] = supprimé par l'auteur·ice (propositions non encore reportées dans le vrai chapitre ; lis-les comme des modifications en cours, sans recopier les repères)"
+        : " — lu dans le volet « Texte de référence » (aucune modification pour l'instant)";
+      return `- chapitre du livre « ${p.nom} »${regle}${coupe} :\n"""\n${p.texte}\n"""`;
+    }
     const quoi = p.chapitre ? "chapitre du livre" : "texte";
     return `- ${quoi} « ${p.nom} »${coupe} :\n"""\n${p.texte}\n"""`;
   });

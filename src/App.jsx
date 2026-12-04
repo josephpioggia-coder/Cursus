@@ -3046,7 +3046,7 @@ function AppConnectée({ user, déconnecter, espaceActif, onChangerEspace }) {
                 </button>
               </div>
             )}
-            <div style={{ display: "grid", gridTemplateColumns: estMobile ? "minmax(0, 1fr)" : voletRefOuvert ? `minmax(0, 1.15fr) minmax(0, 1fr) ${largeurPanneau}px` : `minmax(0, 1fr) ${largeurPanneau}px`, flex: 1, overflow: "hidden", minWidth: 0 }}>
+            <div style={{ display: "grid", gridTemplateColumns: estMobile ? "minmax(0, 1fr)" : `minmax(0, 1fr) ${largeurPanneau}px`, flex: 1, overflow: "hidden", minWidth: 0 }}>
             {/* Éditeur central */}
             <Editeur
               nœud={nœudActif}
@@ -3063,17 +3063,16 @@ function AppConnectée({ user, déconnecter, espaceActif, onChangerEspace }) {
               onEcrireAutreNoeud={écrireAutreNœud}
               onRenommerNoeud={renommerAutreNœud}
               lectureSeule={!!(accèsCursEdit && !accèsCursEdit.peutÉcrire)}
+              voletReference={!estMobile && voletRefOuvert ? (
+                <VolumeReference
+                  structureProjet={projetActif.structure}
+                  nœudActifId={nœudActif.id}
+                  projetId={projetActif.id}
+                  couleur={projetActif.couleur}
+                  onFermer={() => setVoletRefOuvert(false)}
+                />
+              ) : null}
             />
-            {/* Volet « Texte de référence » : bureau seulement (trois colonnes ne tiennent pas sur un téléphone) */}
-            {!estMobile && voletRefOuvert && (
-              <VolumeReference
-                structureProjet={projetActif.structure}
-                nœudActifId={nœudActif.id}
-                projetId={projetActif.id}
-                couleur={projetActif.couleur}
-                onFermer={() => setVoletRefOuvert(false)}
-              />
-            )}
             {/* Panneau contextuel droit : Citations / IA / Idées */}
             {estMobile && !copiloteMobileOuvert && (
               <button onClick={() => setCopiloteMobileOuvert(true)} style={{

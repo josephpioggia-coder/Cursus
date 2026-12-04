@@ -222,3 +222,24 @@ export function texteFinal(doc) {
 
 /** Vrai si le HTML contient au moins une modification suivie. */
 export const aDesModifications = (html) => /data-suivi="(ajout|suppression)"/.test(String(html || ""));
+
+/**
+ * Texte du volet AVEC ses modifications visibles en clair (pour le Co-pilote) : `[+ajouté+]` et `[-supprimé-]`.
+ * Paragraphes séparés par une ligne vide. Même parcours que `texteFinal`.
+ */
+export function texteAnnote(doc) {
+  const blocs = [];
+  doc.descendants((n) => {
+    if (!n.isTextblock) return true;
+    let s = "";
+    n.forEach((c) => {
+      if (c.isText) {
+        const m = c.marks.map((x) => x.type.name);
+        s += m.includes("suppression") ? `[-${c.text}-]` : m.includes("ajout") ? `[+${c.text}+]` : c.text;
+      } else if (c.type.name === "hardBreak") s += "\n";
+    });
+    if (s.trim()) blocs.push(s);
+    return false;
+  });
+  return blocs.join("\n\n");
+}
