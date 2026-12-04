@@ -70,6 +70,7 @@ export const FONCTIONS = [
 
   // ── Affichage ─────────────────────────────────────────────
   { id: "vuepage", onglet: "affichage", groupe: "Vues", label: "Vue page", icone: "📄", statut: "fait", aide: "Texte sur une feuille avec ses marges et sa règle" },
+  { id: "volet_reference", onglet: "affichage", groupe: "Vues", label: "Texte de référence", icone: "📑", statut: "fait", priorite: "fort", aide: "Afficher un autre chapitre à côté du texte, modifiable avec suivi des modifications (ajouts en rouge, suppressions barrées)" },
   { id: "plan", onglet: "affichage", groupe: "Vues", label: "Plan", icone: "🧭", statut: "bientot", priorite: "moyen", aide: "Vue hiérarchique des titres" },
   { id: "lecture_mode", onglet: "affichage", groupe: "Vues", label: "Mode lecture", icone: "📖", statut: "bientot", priorite: "faible", aide: "Lecture sans barres" },
   { id: "focus", onglet: "affichage", groupe: "Immersion", label: "Focus", icone: "◎", statut: "fait", aide: "Mode d'écriture sans distraction" },

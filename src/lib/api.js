@@ -613,6 +613,37 @@ export const stylesProjetAPI = {
   },
 };
 
+// ─── COPIE ANNOTÉE D'UN CHAPITRE — volet de référence (04/12/2026, voir 2026-12-04-revisions-reference.sql) ─────
+// Une ligne par (compte, chapitre) : { html (copie avec modifications suivies), base_html (texte du chapitre à la création) }.
+// Le vrai chapitre n'est jamais modifié par ce volet. Table absente → erreur : le volet garde la copie de l'appareil.
+export const revisionsReferenceAPI = {
+
+  async lire(noeudId) {
+    const uid = await userId();
+    const { data, error } = await supabase
+      .from("revisions_reference")
+      .select("html, base_html, mis_a_jour")
+      .eq("user_id", uid)
+      .eq("noeud_id", noeudId)
+      .maybeSingle();
+    return { data: data ?? null, error };
+  },
+
+  async enregistrer(projetId, noeudId, html, baseHtml) {
+    const uid = await userId();
+    const { error } = await supabase
+      .from("revisions_reference")
+      .upsert([{ user_id: uid, projet_id: projetId, noeud_id: noeudId, html, base_html: baseHtml, mis_a_jour: new Date().toISOString() }], { onConflict: "user_id,noeud_id" });
+    return { error };
+  },
+
+  async supprimer(noeudId) {
+    const uid = await userId();
+    const { error } = await supabase.from("revisions_reference").delete().eq("user_id", uid).eq("noeud_id", noeudId);
+    return { error };
+  },
+};
+
 // ─── RÉGLAGE DE L'ASSISTANT IA (28/10/2026, voir 2026-10-28-preferences-ia.sql) ─────────
 // Une ligne par compte : { profil, modele, effort, style, consigne }. `lire` renvoie null si rien n'est enregistré
 // (l'application propose alors le réglage recommandé) ; table absente → erreur, l'application garde l'appareil.
