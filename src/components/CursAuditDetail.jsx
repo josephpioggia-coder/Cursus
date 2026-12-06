@@ -28,7 +28,8 @@ import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { auditsAPI, profilAuteurAPI, projetsAPI, nœudsAPI, aAccèsGratuitPreaudit } from "../lib/api.js";
 import { supabase } from "../lib/supabase.js";
 import { analyserStructureDocx, regrouperParNiveaux } from "../lib/segmenterCursAudit.js";
-import { calculerPrixPreauditPourcentage } from "../lib/tarifCursAudit.js";
+import { calculerPrixPreauditPourcentage, calculerPrixCursAudit } from "../lib/tarifCursAudit.js";
+import { construireAuditDepuisNœuds } from "../lib/auditDepuisProjet.js";
 import { exporterPreauditWord } from "../lib/exportPreauditWord.js";
 import { exporterAuditDetailleWord } from "../lib/exportAuditDetailleWord.js";
 import { exporterFicheActionWord } from "../lib/exportFicheActionWord.js";
@@ -252,6 +253,7 @@ function ConfirmationChapitres({ audit, onTermine }) {
   const [niveauxDisponibles, setNiveauxDisponibles] = useState([]);
   const [niveauxRetenus, setNiveauxRetenus] = useState([]);
   const [nomFichierRéimport, setNomFichierRéimport] = useState(null);
+  const [majLivre, setMajLivre] = useState(null); // mise à jour depuis CursEdit : { titre, construit, anciennes } une fois préparée (déclaré ici : avant le return anticipé)
 
   const aperçuRéimport = useMemo(() => {
     if (!infosRéimport) return null;
@@ -298,6 +300,54 @@ function ConfirmationChapitres({ audit, onTermine }) {
 
   const annulerRéimport = () => {
     setInfosRéimport(null); setNiveauxDisponibles([]); setNiveauxRetenus([]); setNomFichierRéimport(null); setErreur(null);
+  };
+
+  // Mise à jour depuis le livre CursEdit (06/12/2026, « mise à jour gratuite pour l'instant ») : relit les chapitres du livre dont l'audit
+  // a été créé (`audits.projet_id`), remplace le texte de l'audit, réinitialise aperçu et pré-audit (ils portaient sur l'ancien texte).
+  // Possible seulement tant que le découpage n'est pas confirmé (garde-fou de auditsAPI.remplacerContenu). Rien n'est modifié avant « Remplacer ».
+  const préparerMajLivre = async () => {
+    setEnCours(true);
+    setErreur(null);
+    try {
+      const [{ data: projet }, { data: nœuds, error: errNœuds }] = await Promise.all([
+        supabase.from("projets").select("titre").eq("id", audit.projet_id).maybeSingle(),
+        nœudsAPI.listerParProjet(audit.projet_id),
+      ]);
+      if (errNœuds) throw errNœuds;
+      const construit = construireAuditDepuisNœuds(nœuds || []);
+      if (construit.unités.length === 0) { setErreur("Aucun texte exploitable dans ce livre (zone « corps » seulement)."); setEnCours(false); return; }
+      const { count } = await supabase.from("audit_sections").select("*", { count: "exact", head: true }).eq("audit_id", audit.id);
+      setMajLivre({ titre: projet?.titre || "(livre introuvable)", construit, anciennes: count ?? null });
+    } catch (e) {
+      setErreur("Impossible de lire le livre : " + (e?.message || e));
+    }
+    setEnCours(false);
+  };
+
+  const validerMajLivre = async () => {
+    if (!majLivre) return;
+    setEnCours(true);
+    setErreur(null);
+    const { construit } = majLivre;
+    // Prix d'AFFICHAGE recalculé avec les règles actives (le montant réellement facturé l'est côté serveur, au paiement).
+    let prixTTC = null;
+    try {
+      const { data: règles } = await auditsAPI.récupérerReglesPrix();
+      if (règles?.length) {
+        prixTTC = calculerPrixCursAudit(règles, { palier: audit.palier_dimensions, modeIA: audit.mode_ia, typeRapport: audit.type_rapport, nombreUnites: construit.unités.length })?.prixTTC ?? null;
+      }
+    } catch { /* l'affichage garde l'ancien prix : sans conséquence sur le montant facturé */ }
+    const { error } = await auditsAPI.remplacerContenu(audit.id, {
+      unités: construit.unités,
+      images: construit.images,
+      chapitresDétectés: construit.chapitres.length > 0 ? construit.chapitres : null,
+      prixTTC,
+      nombrePages: Math.max(1, Math.round(construit.unités.length / 8.5)),
+      depuisProjet: true,
+    });
+    if (error) setErreur(error.message);
+    else { setMajLivre(null); await onTermine(); }
+    setEnCours(false);
   };
 
   const validerRéimport = async () => {
@@ -354,6 +404,43 @@ function ConfirmationChapitres({ audit, onTermine }) {
           }}>
             Ce n'est pas correct — importer un fichier corrigé
           </button>
+          {audit.projet_id && (
+            <button onClick={préparerMajLivre} disabled={enCours} style={{
+              background: "transparent", color: "#8A6116", border: "0.5px solid #C4973A80", borderRadius: 6,
+              padding: "6px 14px", fontSize: 12, fontWeight: 500, cursor: enCours ? "default" : "pointer",
+            }}>
+              🔄 Mettre à jour depuis CursEdit
+            </button>
+          )}
+        </div>
+      )}
+      {majLivre && !audit.chapitres_confirmes && (
+        <div style={{ marginTop: 8, borderTop: "0.5px solid #C4973A40", paddingTop: 8 }}>
+          <div style={{ fontSize: 12, color: "var(--texte-secondaire)", lineHeight: 1.6, marginBottom: 6 }}>
+            Le texte de cet audit sera remplacé par celui du livre « <strong>{majLivre.titre}</strong> » tel qu'il est <strong>maintenant</strong> dans CursEdit :
+            {" "}{majLivre.construit.unités.length} unités{majLivre.anciennes != null ? ` (au lieu de ${majLivre.anciennes})` : ""}, {majLivre.construit.chapitres.length} chapitre{majLivre.construit.chapitres.length > 1 ? "s" : ""}
+            {majLivre.construit.nombreImages > 0 ? `, ${majLivre.construit.nombreImages} image${majLivre.construit.nombreImages > 1 ? "s" : ""}` : ""}.
+            L'aperçu gratuit et le pré-audit déjà calculés sur l'ancien texte seront effacés. Aucun frais supplémentaire pour cette mise à jour.
+          </div>
+          {majLivre.construit.nœudsSansTexte.length > 0 && (
+            <div style={{ fontSize: 11.5, color: "#8A6116", marginBottom: 6 }}>
+              ⚠️ Sans texte, donc absents : {majLivre.construit.nœudsSansTexte.slice(0, 6).map((t) => `« ${t} »`).join(", ")}{majLivre.construit.nœudsSansTexte.length > 6 ? ` … (+${majLivre.construit.nœudsSansTexte.length - 6})` : ""}.
+            </div>
+          )}
+          <div style={{ display: "flex", gap: 8 }}>
+            <button onClick={validerMajLivre} disabled={enCours} style={{
+              background: "#C4973A", color: "#fff", border: "none", borderRadius: 6,
+              padding: "6px 14px", fontSize: 12, fontWeight: 600, cursor: enCours ? "default" : "pointer",
+            }}>
+              {enCours ? "…" : "Remplacer le texte de l'audit"}
+            </button>
+            <button onClick={() => setMajLivre(null)} disabled={enCours} style={{
+              background: "transparent", color: "var(--texte-tertiaire)", border: "0.5px solid var(--border)", borderRadius: 6,
+              padding: "6px 14px", fontSize: 12, cursor: enCours ? "default" : "pointer",
+            }}>
+              Annuler
+            </button>
+          </div>
         </div>
       )}
       {infosRéimport && (

@@ -50,10 +50,11 @@
  */
 
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
-import { auditsAPI, misEnPageAPI } from "../lib/api.js";
+import { auditsAPI, misEnPageAPI, nœudsAPI } from "../lib/api.js";
 import { useAuth } from "../lib/auth.jsx";
 import { demarrerCheckoutAudit } from "../lib/contenuPaliers.js";
 import { segmenterTexte, analyserStructureDocx, regrouperParNiveaux, diagnostiquerQualitéImport } from "../lib/segmenterCursAudit.js";
+import { construireAuditDepuisNœuds } from "../lib/auditDepuisProjet.js";
 import { calculerPrixCursAudit, estimerDuréeCursAudit, calculerPrixPreauditPourcentage, estimerDuréeAppelGlobal, PRIX_MISE_EN_PAGE } from "../lib/tarifCursAudit.js";
 import CursAuditQuestionnaire, { CLÉ_BROUILLON_QUESTIONNAIRE } from "./CursAuditQuestionnaire.jsx";
 
@@ -115,7 +116,7 @@ function lireBrouillon() {
   }
 }
 
-export default function CursAudit({ onVoirAudits } = {}) {
+export default function CursAudit({ onVoirAudits, projets = [] } = {}) {
   const brouillonInitial = useMemo(() => lireBrouillon(), []);
   const [brouillonRestauré] = useState(() => !!(brouillonInitial?.texte || brouillonInitial?.titre));
 
@@ -124,7 +125,12 @@ export default function CursAudit({ onVoirAudits } = {}) {
   const [questionnaire, setQuestionnaire] = useState(() => brouillonInitial?.questionnaire ?? null);
 
   const [titre, setTitre] = useState(() => brouillonInitial?.titre ?? "");
-  const [source, setSource] = useState(() => brouillonInitial?.source ?? "coller"); // "coller" | "docx"
+  const [source, setSource] = useState(() => brouillonInitial?.source ?? "coller"); // "coller" | "docx" | "livre"
+  // Source « Un livre de CursEdit » (06/12/2026) : le texte vient des chapitres du projet, déjà découpés. COPIE FIGÉE à la création :
+  // les résultats d'un audit portent sur une version précise du texte (voir CLAUDE.md). Jamais restauré depuis le brouillon.
+  const [livre, setLivre] = useState(null); // { projetId, titre, unités, images, chapitres, nombreImages, nœudsSansTexte }
+  const [livreEnCours, setLivreEnCours] = useState(false);
+  const [erreurLivre, setErreurLivre] = useState(null);
   const [texte, setTexte] = useState(() => brouillonInitial?.texte ?? "");
   // Lecture brute du .docx (réf. 60816-01, suite, 26/08/2026) — un seul
   // passage sur le fichier à l'import ; le regroupement en unités/chapitres
@@ -146,11 +152,12 @@ export default function CursAudit({ onVoirAudits } = {}) {
   // changement de niveauxRetenus. chapitresDétectés reste `null` si import
   // non-.docx (texte collé, pas de style Word à lire) ou si aucune
   // structure de titres répétée n'a été trouvée, comme avant.
-  const { unitésDocx, imagesDocx, chapitresDétectés } = useMemo(() => {
-    if (!infosDocx) return { unitésDocx: null, imagesDocx: null, chapitresDétectés: null };
+  const { unitésDocx, imagesDocx, chapitresDocx } = useMemo(() => {
+    if (!infosDocx) return { unitésDocx: null, imagesDocx: null, chapitresDocx: null };
     const { unités: u, images: img, chapitres } = regrouperParNiveaux(infosDocx, niveauxRetenus);
-    return { unitésDocx: u, imagesDocx: img, chapitresDétectés: chapitres.length > 0 ? chapitres : null };
+    return { unitésDocx: u, imagesDocx: img, chapitresDocx: chapitres.length > 0 ? chapitres : null };
   }, [infosDocx, niveauxRetenus]);
+  const chapitresDétectés = source === "livre" ? (livre?.chapitres?.length > 0 ? livre.chapitres : null) : chapitresDocx;
   const [nomFichier, setNomFichier] = useState(null);
   const [importEnCours, setImportEnCours] = useState(false);
   const [erreurImport, setErreurImport] = useState(null);
@@ -205,7 +212,7 @@ export default function CursAudit({ onVoirAudits } = {}) {
     if (premierRenduRef.current) { premierRenduRef.current = false; return; }
     setConsentementSupervision(false);
     setÉtapeConfirmation(false);
-  }, [texte, titre, source, nomFichier]);
+  }, [texte, titre, source, nomFichier, livre]);
 
   // Mise en page (réf. 60816-01, suite, 24/08/2026) — voir
   // diagnostiquerQualitéImport() ci-dessous. null = pas encore demandée
@@ -256,8 +263,9 @@ export default function CursAudit({ onVoirAudits } = {}) {
 
   const unités = useMemo(() => {
     if (source === "docx") return unitésDocx || [];
+    if (source === "livre") return livre?.unités || [];
     return segmenterTexte(texte);
-  }, [source, texte, unitésDocx]);
+  }, [source, texte, unitésDocx, livre]);
 
   // Images Word associées à chaque unité (17/10/2026, point 2 de l'audit de
   // préparation à la commercialisation — voir CLAUDE.md) — tableau
@@ -265,8 +273,9 @@ export default function CursAudit({ onVoirAudits } = {}) {
   // Word à lire dans ce cas).
   const images = useMemo(() => {
     if (source === "docx") return imagesDocx || unités.map(() => []);
+    if (source === "livre") return livre?.images || unités.map(() => []);
     return unités.map(() => []);
-  }, [source, imagesDocx, unités]);
+  }, [source, imagesDocx, livre, unités]);
 
   // Aperçu de confirmation (12/09/2026) — début et fin du texte RÉELLEMENT
   // soumis (unités jointes, pas `texte` brut : pour un import .docx, `texte`
@@ -399,6 +408,31 @@ export default function CursAudit({ onVoirAudits } = {}) {
     );
   };
 
+  // Charge les chapitres du livre choisi (relus en base : le texte d'un chapitre jamais ouvert n'est pas forcément dans l'arbre en mémoire).
+  const choisirLivre = async (projetId) => {
+    setErreurLivre(null);
+    setDemandeMiseEnPage(null);
+    if (!projetId) { setLivre(null); return; }
+    setLivreEnCours(true);
+    try {
+      const { data, error } = await nœudsAPI.listerParProjet(projetId);
+      if (error) throw error;
+      const construit = construireAuditDepuisNœuds(data || []);
+      if (construit.unités.length === 0) {
+        setLivre(null);
+        setErreurLivre("Aucun texte exploitable dans les chapitres de ce livre (zone « corps » seulement : réserve, notes de cadrage et brouillons sont exclus).");
+      } else {
+        const projet = projets.find((p) => p.id === projetId);
+        setLivre({ projetId, titre: projet?.titre || "", ...construit });
+        if (!titre.trim() && projet?.titre) setTitre(projet.titre);
+      }
+    } catch (e) {
+      setLivre(null);
+      setErreurLivre("Impossible de lire ce livre : " + (e?.message || e));
+    }
+    setLivreEnCours(false);
+  };
+
   const créer = async () => {
     if (!titre.trim() || unités.length === 0 || !prix || !consentementSupervision) return;
     setEnCours(true);
@@ -427,6 +461,7 @@ export default function CursAudit({ onVoirAudits } = {}) {
       relationIA: questionnaire?.relationIA,
       contratIntention: questionnaire?.contratIntention,
       chapitresDétectés,
+      projetId: source === "livre" ? (livre?.projetId ?? null) : null,
       consentementSupervision,
     });
 
@@ -454,6 +489,7 @@ export default function CursAudit({ onVoirAudits } = {}) {
     viderBrouillon();
     setRésultat(null); setTitre(""); setTexte(""); setNomFichier(null); setSource("coller");
     setInfosDocx(null); setNiveauxDisponibles([]); setNiveauxRetenus([]);
+    setLivre(null); setErreurLivre(null);
     setDemandeMiseEnPage(null);
     setQuestionnaire(null);
     setConsentementSupervision(false);
@@ -486,6 +522,12 @@ export default function CursAudit({ onVoirAudits } = {}) {
             boxShadow: source === "docx" ? "0 1px 2px rgba(0,0,0,0.08)" : "none" }}>
           Importer un fichier Word
         </button>
+        <button type="button" onClick={() => setSource("livre")}
+          style={{ flex: 1, padding: "6px 8px", borderRadius: 5, border: "none", fontFamily: "inherit", fontSize: 11.5, cursor: "pointer",
+            background: source === "livre" ? "#fff" : "transparent", color: source === "livre" ? "#7F77DD" : "#999", fontWeight: source === "livre" ? 600 : 400,
+            boxShadow: source === "livre" ? "0 1px 2px rgba(0,0,0,0.08)" : "none" }}>
+          Un livre de CursEdit
+        </button>
       </div>
 
       {/* Précision ajoutée le 24/09/2026, demande de Joseph après le
@@ -502,10 +544,43 @@ export default function CursAudit({ onVoirAudits } = {}) {
       <div style={{ fontSize: 11, color: "#888", background: "#F5F5F7", borderRadius: 6, padding: "6px 10px", marginBottom: 8, lineHeight: 1.5 }}>
         ℹ️ {source === "docx"
           ? "CursAudit lit aussi les images intégrées à votre fichier Word et en tient compte dans l'analyse détaillée."
-          : "Le texte collé ne peut pas contenir d'image. Pour une analyse qui tient compte d'images, importez un fichier Word (.docx) qui en contient."}
+          : source === "livre"
+            ? "Le texte et les images de vos chapitres sont copiés tels qu'ils sont maintenant : l'audit porte sur cette version précise. Si vous corrigez ensuite le livre, vous pourrez mettre l'audit à jour depuis son écran, tant que le découpage en chapitres n'est pas confirmé."
+            : "Le texte collé ne peut pas contenir d'image. Pour une analyse qui tient compte d'images, importez un fichier Word (.docx) qui en contient."}
       </div>
 
-      {source === "coller" ? (
+      {source === "livre" ? (
+        <div style={{ border: "1px dashed var(--border)", borderRadius: 8, padding: "16px 16px" }}>
+          {projets.length === 0 ? (
+            <div style={{ fontSize: 12, color: "var(--texte-secondaire)" }}>Vous n'avez pas encore de livre dans CursEdit.</div>
+          ) : (
+            <>
+              <label style={{ display: "block", fontSize: 11.5, fontWeight: 600, color: "var(--texte-secondaire)", marginBottom: 6 }}>Quel livre auditer ?</label>
+              <select value={livre?.projetId || ""} onChange={(e) => choisirLivre(e.target.value)} disabled={livreEnCours}
+                style={{ width: "100%", padding: "8px 10px", border: "0.5px solid var(--border)", borderRadius: 7, fontSize: 13, fontFamily: "inherit", boxSizing: "border-box", background: "#fff", color: "#222" }}>
+                <option value="">— Choisir un livre —</option>
+                {projets.map((p) => <option key={p.id} value={p.id}>{p.titre || "(sans titre)"}</option>)}
+              </select>
+            </>
+          )}
+          {livreEnCours && <div style={{ fontSize: 11.5, color: "var(--texte-secondaire)", marginTop: 10 }}>Lecture des chapitres…</div>}
+          {livre && !livreEnCours && (
+            <div style={{ fontSize: 11.5, color: "var(--texte-secondaire)", marginTop: 10, lineHeight: 1.6 }}>
+              « {livre.titre} » — {livre.unités.length} unités, {livre.chapitres.length} chapitre{livre.chapitres.length > 1 ? "s" : ""}
+              {livre.nombreImages > 0 && `, ${livre.nombreImages} image${livre.nombreImages > 1 ? "s" : ""}`} (découpage à confirmer après création, dans l'écran de l'audit).
+              {livre.nœudsSansTexte.length > 0 && (
+                <div style={{ color: "#8A6116", marginTop: 4 }}>
+                  ⚠️ Sans texte, donc absents de l'audit : {livre.nœudsSansTexte.slice(0, 6).map((t) => `« ${t} »`).join(", ")}{livre.nœudsSansTexte.length > 6 ? ` … (+${livre.nœudsSansTexte.length - 6})` : ""}.
+                </div>
+              )}
+              <div style={{ color: "var(--texte-tertiaire)", marginTop: 4 }}>
+                Les notes de bas de page ne sont pas transmises ; réserve, notes de cadrage et brouillons sont exclus.
+              </div>
+            </div>
+          )}
+          {erreurLivre && <div style={{ fontSize: 11.5, color: "#A32D2D", marginTop: 10 }}>{erreurLivre}</div>}
+        </div>
+      ) : source === "coller" ? (
         <textarea value={texte} onChange={(e) => setTexte(e.target.value)} rows={10} placeholder="Collez le texte ici…"
           style={{ width: "100%", padding: "9px 12px", border: "0.5px solid var(--border)", borderRadius: 8, fontSize: 13, fontFamily: "inherit", boxSizing: "border-box", resize: "vertical" }} />
       ) : (
@@ -595,7 +670,7 @@ export default function CursAudit({ onVoirAudits } = {}) {
     <div style={{ padding: "28px 32px", flex: 1, overflowY: "auto", maxWidth: 720, margin: "0 auto" }}>
       <h1 style={{ fontSize: 22, fontWeight: 500, color: "var(--texte-primaire)", marginBottom: 4 }}>CursAudit</h1>
       <p style={{ fontSize: 13, color: "var(--texte-tertiaire)", marginBottom: 24 }}>
-        Créer un nouvel audit — collez un texte ou importez un fichier Word, choisissez la profondeur d'analyse.
+        Créer un nouvel audit — collez un texte, importez un fichier Word ou choisissez un livre de CursEdit, puis la profondeur d'analyse.
       </p>
 
       {brouillonRestauré && !résultat && (

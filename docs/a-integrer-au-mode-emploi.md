@@ -228,3 +228,7 @@ Dans le volet « Texte de référence », le bouton « ＋ Ajouter un texte » :
 
 ### Texte de référence : « 🧹 Lignes vides » et « ↺ Repartir du texte » (04/12/2026)
 Barre du volet : « 🧹 Lignes vides » supprime les lignes vides du volet (sans les marquer en rouge ; Ctrl+Z annule) ; « ↺ Repartir du texte » efface toutes les annotations du volet et recharge le texte actuel du chapitre (le vrai chapitre n'est jamais touché).
+
+## CursAudit : auditer un livre de CursEdit sans réimporter le Word (06/12/2026)
+Dans « Nouvel audit », section « Texte à auditer » : 3e onglet **« Un livre de CursEdit »** → on choisit le livre dans la liste. Les chapitres (zone « corps » : pas la réserve, les notes de cadrage ni les brouillons) et leurs images sont copiés tels qu'ils sont à cet instant ; le découpage en chapitres vient directement du livre (plus de détection de titres Word). Les notes de bas de page ne sont pas transmises ; un chapitre sans texte est listé « absent de l'audit ». C'est une COPIE : si on corrige ensuite le livre, l'audit ne bouge pas tout seul.
+**Mise à jour :** dans l'écran de l'audit, tant que le découpage en chapitres n'est PAS confirmé, le bouton « 🔄 Mettre à jour depuis CursEdit » relit le livre et remplace le texte de l'audit (aperçu gratuit et pré-audit déjà calculés sont effacés, aucun frais). Après confirmation du découpage ou si l'audit est déjà payé et que le livre a grandi de plus de 10 %, il faut créer un nouvel audit.

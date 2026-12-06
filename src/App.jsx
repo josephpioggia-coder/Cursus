@@ -2737,7 +2737,7 @@ function AppConnectée({ user, déconnecter, espaceActif, onChangerEspace }) {
         )}
 
         {/* Vue : CursAudit (référence 60816-01) */}
-        {vue === "cursaudit" && <CursAudit onVoirAudits={() => setVue("mesaudits")} />}
+        {vue === "cursaudit" && <CursAudit onVoirAudits={() => setVue("mesaudits")} projets={projets} />}
 
         {/* Vue : Mes audits (liste, réf. 60816-01, suite, 22/08/2026) */}
         {vue === "mesaudits" && (

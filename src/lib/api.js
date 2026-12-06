@@ -1330,18 +1330,31 @@ export const auditsAPI = {
    * transmettre les règles de tarification jusqu'ici. À corriger si
    * l'écart s'avère réellement gênant en usage.
    */
-  async remplacerContenu(auditId, { unités, images = null, chapitresDétectés }) {
+  async remplacerContenu(auditId, { unités, images = null, chapitresDétectés, prixTTC = null, nombrePages = null, depuisProjet = false }) {
     if (!unités || unités.length === 0) return { error: { message: "Aucune unité détectée." } };
 
     const { data: audit, error: erreurLecture } = await supabase
       .from("audits")
-      .select("id, chapitres_confirmes")
+      .select("id, chapitres_confirmes, statut")
       .eq("id", auditId)
       .maybeSingle();
     if (erreurLecture) return { error: erreurLecture };
     if (!audit) return { error: { message: "Audit introuvable." } };
     if (audit.chapitres_confirmes) {
       return { error: { message: "Le découpage est déjà confirmé — créez un nouvel audit plutôt que de remplacer celui-ci." } };
+    }
+
+    // Mise à jour depuis le livre CursEdit (06/12/2026, « mise à jour gratuite pour l'instant ») : tant que l'audit n'est PAS payé, le prix est
+    // recalculé côté serveur au paiement (creer-session-checkout, d'après les audit_sections), donc rien à protéger. Un audit déjà PAYÉ ne peut
+    // pas grandir de plus de 10 % : sinon on paierait un tiers du livre puis on remplacerait par le livre entier (le compte propriétaire est exempté).
+    if (depuisProjet && audit.statut === "paye") {
+      const { data: { user: courant } } = await supabase.auth.getUser();
+      if (courant?.email !== EMAIL_PROPRIETAIRE) {
+        const { count } = await supabase.from("audit_sections").select("*", { count: "exact", head: true }).eq("audit_id", auditId);
+        if (count && unités.length > Math.ceil(count * 1.1)) {
+          return { error: { message: `Cet audit est déjà payé pour ${count} unités ; le livre en compte maintenant ${unités.length}. Créez un nouvel audit pour le texte complet.` } };
+        }
+      }
     }
 
     const { error: erreurSuppression } = await supabase.from("audit_sections").delete().eq("audit_id", auditId);
@@ -1374,6 +1387,9 @@ export const auditsAPI = {
         preaudit_critique_gpt: null,
         preaudit_chapitres_resultats: null,
         preaudit_resultat: null,
+        // Affichage seulement (le montant réellement facturé est recalculé côté serveur au paiement).
+        ...(prixTTC != null ? { prix_ttc: prixTTC } : {}),
+        ...(nombrePages != null ? { nombre_pages: nombrePages } : {}),
       })
       .eq("id", auditId);
     return { error: erreurMaj };
