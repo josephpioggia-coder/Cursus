@@ -52,6 +52,9 @@ const CSS = `
 `;
 
 /** L'éditeur du volet, monté une fois par chapitre (clé = id du chapitre) avec son contenu de départ. */
+// Retire toute trace de suivi (rouge, barré) d'un HTML : un chapitre ne doit jamais repartir avec des annotations.
+const sansSuivi = (h) => String(h || "").replace(/<span[^>]*data-suivi="suppression"[^>]*>[\s\S]*?<\/span>/g, "").replace(/<span[^>]*data-suivi="ajout"[^>]*>([\s\S]*?)<\/span>/g, "$1");
+
 function EditeurReference({ titre, nœudId, projetId, htmlDepart, baseHtml, couleur, perime, onRepartir, avertissement }) {
   const [suivi, setSuivi] = useState(true);
   const [mods, setMods] = useState([]);
@@ -156,10 +159,18 @@ function EditeurReference({ titre, nœudId, projetId, htmlDepart, baseHtml, coul
   // Supprime pour de bon le paragraphe sous le curseur (hors suivi) : sans cela une ligne entière « supprimée » reste en rouge et ne disparaît jamais.
   const supprimerLigne = () => {
     if (!editor) return;
-    const { $from } = editor.state.selection;
-    if (editor.state.doc.childCount <= 1) return;
-    const d = $from.before(1), f = $from.after(1);
-    const tr = editor.state.tr.delete(d, f);
+    const { from, to } = editor.state.selection;
+    const doc = editor.state.doc;
+    const blocs = [];
+    doc.forEach((n, pos) => { if (pos < to || pos === 0 && from === 0) { if (pos + n.nodeSize > from) blocs.push([pos, pos + n.nodeSize]); } });
+    if (!blocs.length) return;
+    const tr = editor.state.tr;
+    if (blocs.length >= doc.childCount) {
+      // Tout le volet visé : on le vide (un paragraphe vide reste, un document ne peut pas être sans bloc).
+      tr.delete(0, doc.content.size);
+    } else {
+      for (const [a, b] of [...blocs].reverse()) tr.delete(a, b);
+    }
     tr.setMeta(cleSuivi, true);
     editor.view.dispatch(tr);
     editor.commands.focus();
@@ -259,7 +270,7 @@ export default function VolumeReference({ structureProjet, nœudActifId, projetI
       const dDistant = distant ? { html: distant.html, base: distant.base_html, t: new Date(distant.mis_a_jour).getTime() || 0 } : null;
       const copie = [local, dDistant].filter(Boolean).sort((a, b) => (b.t || 0) - (a.t || 0))[0] || null;
       if (copie && copie.html) setCharge({ id: choisi.id, html: copie.html, base: copie.base });
-      else setCharge({ id: choisi.id, html: texteChapitre, base: texteChapitre });
+      else setCharge({ id: choisi.id, html: sansSuivi(texteChapitre), base: texteChapitre });
     })();
     return () => { annulé = true; };
     // Le texte du chapitre ne relance PAS le chargement (sinon chaque frappe dans l'éditeur principal rechargerait le volet) :

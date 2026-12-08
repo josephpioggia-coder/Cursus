@@ -228,3 +228,6 @@ Dans le volet « Texte de référence », le bouton « ＋ Ajouter un texte » :
 
 ### Texte de référence : « 🧹 Lignes vides » et « ↺ Repartir du texte » (04/12/2026)
 Barre du volet : « 🧹 Lignes vides » supprime les lignes vides du volet (sans les marquer en rouge ; Ctrl+Z annule) ; « ↺ Repartir du texte » efface toutes les annotations du volet et recharge le texte actuel du chapitre (le vrai chapitre n'est jamais touché).
+
+## Interroger le livre : lecture d'analyse (08/12/2026)
+Après le relevé (étape 4), l'étape « 5. Lecture d'analyse » répond à la question posée en lisant les citations vérifiées : rattachement à des courants théoriques, contradictions, distinction entre intention explicite de l'auteur·ice, position présente dans le texte et interprétation du lecteur. Les citations sont toujours exactes (l'IA ne renvoie que des numéros) ; la pagination est estimée ; les rattachements sont des lectures à contrôler. Coût affiché avant de lancer.

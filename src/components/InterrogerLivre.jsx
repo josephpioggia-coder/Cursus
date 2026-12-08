@@ -33,6 +33,10 @@ export default function InterrogerLivre({ structureProjet = [], projetId = null,
   const [ouvertes, setOuvertes] = useState(() => new Set());
   const [copie, setCopie] = useState(false);
   const signalRef = useRef(null);
+  const [analyseEnCours, setAnalyseEnCours] = useState(false);
+  const [ouvertAnalyse, setOuvertAnalyse] = useState(true);
+  const listeCitations = useMemo(() => (relevé ? L.citationsDuRelevé(relevé) : []), [relevé]);
+  const devisA = useMemo(() => L.devisAnalyse(listeCitations), [listeCitations]);
 
   const nœuds = useMemo(() => aplatirStructure(structureProjet), [structureProjet]);
   const passages = useMemo(() => L.passagesDuLivre(nœuds, { horsCorps }), [nœuds, horsCorps]);
@@ -90,7 +94,24 @@ export default function InterrogerLivre({ structureProjet = [], projetId = null,
     } finally { setOccupé(null); setProgression(null); signalRef.current = null; }
   };
 
-  const markdown = () => L.versMarkdown({ titreProjet: projetTitre, question: relevé.question, termes: relevé.termes, relevé });
+  const lancerAnalyse = async () => {
+    setErreur(null); setAnalyseEnCours(true);
+    const ctrl = new AbortController(); signalRef.current = ctrl;
+    try {
+      const a = await L.lancerAnalyse({ question: relevé.question, relevé, signal: ctrl.signal, detecterRefus: (t) => detecterRefus(t), appel: (sys, u, m, sig) => appelClaude(sys, u, m, sig) });
+      setRelevé((r) => ({ ...r, analyse: a })); setOuvertAnalyse(true);
+    } catch (e) {
+      if (e?.name === "AbortError") setErreur("Analyse annulée.");
+      else { setErreur(e?.message || "L'analyse a échoué."); journaliserErreur?.("InterrogerLivre:analyse", e?.message || String(e), projetId); }
+    } finally { setAnalyseEnCours(false); signalRef.current = null; }
+  };
+  const markdown = () => L.versMarkdown({ titreProjet: projetTitre, question: relevé.question, termes: relevé.termes, relevé }) + (relevé.analyse ? L.analyseVersMarkdown(relevé.analyse, listeCitations) : "");
+  // Texte contenant des [Cn] → texte avec pastilles « Titre, p. ≈ x » (la citation exacte s'affiche en infobulle et dans la liste des passages).
+  const avecRefs = (texte) => String(texte || "").split(/(\[C\d{1,4}\])/g).map((m, k) => {
+    const n = (m.match(/^\[C(\d{1,4})\]$/) || [])[1]; const c = n && listeCitations.find((x) => x.n === parseInt(n, 10));
+    return c ? <span key={k} title={`« ${c.citation} »`} style={{ background: `${couleur}18`, color: couleur, borderRadius: 8, padding: "0 5px", fontSize: 10.5, whiteSpace: "nowrap" }}>{c.titreNœud.slice(0, 24)}, p. ≈ {c.page}, § {c.rang}</span> : m;
+  });
+  const lienVoir = (c) => onOuvrirPassage && <button type="button" onClick={() => onOuvrirPassage(c.nœudId, extrait(c.citation))} style={{ background: "none", border: "none", color: couleur, cursor: "pointer", fontFamily: "inherit", fontSize: 10.5, padding: 0, textDecoration: "underline" }}>voir dans le texte</button>;
   const copier = async () => { try { await navigator.clipboard.writeText(markdown()); setCopie(true); setTimeout(() => setCopie(false), 2000); } catch { setErreur("Copie impossible depuis ce navigateur."); } };
   const télécharger = () => {
     const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([markdown()], { type: "text/markdown;charset=utf-8" }));
@@ -202,6 +223,64 @@ export default function InterrogerLivre({ structureProjet = [], projetId = null,
                 </div>
               );
             })}
+            <div style={{ borderTop: "0.5px solid #ddd", marginTop: 10, paddingTop: 8 }}>
+              <div style={{ ...titreEtape, fontSize: 12.5 }}>5. Lecture d'analyse</div>
+              <div style={{ fontSize: 11, color: "#555", lineHeight: 1.5, marginBottom: 6 }}>
+                Répond à votre question en LISANT les {nombre(listeCitations.length)} citations vérifiées ci-dessus (et elles seules) : rattachement à des courants théoriques, contradictions, et distinction entre ce que l'auteur·ice déclare, ce que le texte présente et la lecture du lecteur. Pas de citation inventée : l'IA ne peut renvoyer qu'à un numéro, le logiciel réaffiche la citation exacte.
+              </div>
+              {devisA.tropLong ? <div style={{ fontSize: 11.5, color: "#854F0B" }}>Trop de citations pour une seule lecture : resserrez les mots à chercher.</div> : (
+                <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+                  <button type="button" onClick={lancerAnalyse} disabled={analyseEnCours || !!occupé || !listeCitations.length} style={{ ...bouton(!analyseEnCours && !occupé && !!listeCitations.length), fontWeight: 600 }}>
+                    {analyseEnCours ? "Lecture en cours…" : relevé.analyse ? "↻ Relancer la lecture d'analyse" : "🧠 Lancer la lecture d'analyse"}
+                  </button>
+                  {analyseEnCours && <button type="button" onClick={() => signalRef.current?.abort()} style={bouton()}>Annuler</button>}
+                  <span style={{ fontSize: 10.5, color: "#777" }}>≈ {nombre(devisA.tokens)} tokens (≈ {String(devisA.analyses).replace(".", ",")} analyses de votre quota)</span>
+                </div>
+              )}
+              {relevé.analyse && (() => {
+                const a = relevé.analyse; const par = (n) => listeCitations.find((x) => x.n === n);
+                const nomNiveau = { EXPLICITE: "Intention explicite — dite par l'auteur·ice", PRÉSENT: "Position présente dans le texte", INTERPRÉTATION: "Interprétation du lecteur" };
+                const coulSens = { SOUTIENT: "#1D6B43", CONTESTE: "#A32D2D", NUANCE: "#854F0B" };
+                return (
+                  <div style={{ marginTop: 8 }}>
+                    <button type="button" onClick={() => setOuvertAnalyse((o) => !o)} style={{ background: "none", border: "none", cursor: "pointer", fontFamily: "inherit", fontSize: 12, fontWeight: 600, color: "#1a1a1a", padding: 0 }}>{ouvertAnalyse ? "▾" : "▸"} Résultat de l'analyse <span style={{ fontWeight: 400, color: "#777" }}>({new Date(a.date).toLocaleString("fr-BE")})</span></button>
+                    {ouvertAnalyse && (
+                      <div style={{ marginTop: 6 }}>
+                        <div style={{ fontSize: 10.5, color: "#777", marginBottom: 6 }}>Lecture théorique de l'IA, faite à partir des seules citations du relevé : à contrôler. Les rattachements à des courants sont des grilles de lecture, pas des faits.{a.rétrogradés > 0 && ` ${a.rétrogradés} passage(s) présenté(s) comme « explicite » ont été rétrogradés par Cursus (citation ni nommée ni dans la voix de l'auteur·ice).`}{a.tronquée && " ⚠ La réponse a été coupée : relancez."}</div>
+                        {a.synthèse && (<div style={{ marginBottom: 8 }}><div style={{ fontSize: 11.5, fontWeight: 600, marginBottom: 3 }}>Réponse à la question</div><div style={{ fontSize: 12, lineHeight: 1.55, whiteSpace: "pre-wrap" }}>{avecRefs(a.synthèse)}</div></div>)}
+                        {["EXPLICITE", "PRÉSENT", "INTERPRÉTATION"].map((niv) => {
+                          const l = a.passages.filter((p) => p.niveau === niv); if (!l.length) return null;
+                          return (
+                            <div key={niv} style={{ marginBottom: 8 }}>
+                              <div style={{ fontSize: 11.5, fontWeight: 600, marginBottom: 3 }}>{nomNiveau[niv]} <span style={{ fontWeight: 400, color: "#777" }}>({l.length})</span></div>
+                              {l.map((p, k) => { const c = par(p.n); if (!c) return null; return (
+                                <div key={k} style={{ margin: "4px 0 6px 8px", fontSize: 11.5, lineHeight: 1.45 }}>
+                                  <span style={{ fontStyle: "italic" }}>« {c.citation} »</span>
+                                  <div style={{ fontSize: 10.5, color: "#777", display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                                    <span>{c.titreNœud}, page ≈ {c.page}, § {c.rang}</span>
+                                    <span style={{ color: coulSens[p.sens], fontWeight: 600 }}>{p.sens.toLowerCase()}</span>
+                                    <span>axe : {p.axe}</span>
+                                    {p.courants.length > 0 && <span style={{ background: "#EEEDFE", color: "#534AB7", borderRadius: 8, padding: "0 6px" }}>{p.courants.join(" · ")}</span>}
+                                    {c.voix !== "AUTEUR" && <span style={{ background: "#FAEEDA", color: "#854F0B", borderRadius: 8, padding: "0 6px" }}>voix : {c.voix}</span>}
+                                    {lienVoir(c)}
+                                  </div>
+                                  {p.note && <div style={{ fontSize: 11, color: "#444" }}>{p.note}</div>}
+                                </div>); })}
+                            </div>);
+                        })}
+                        {a.courants.length > 0 && (<div style={{ marginBottom: 8 }}><div style={{ fontSize: 11.5, fontWeight: 600, marginBottom: 3 }}>Courants théoriques</div>
+                          {a.courants.map((c, k) => (<div key={k} style={{ margin: "4px 0", fontSize: 11.5, lineHeight: 1.45 }}><b>{c.nom}</b> — {c.note}
+                            {c.rattachements.length > 0 && <div style={{ fontSize: 10.5, color: "#1D6B43" }}>rattachements : {c.rattachements.map((n) => avecRefs(`[C${n}]`)).reduce((acc, x, i) => [...acc, " ", <span key={i}>{x}</span>], [])}</div>}
+                            {c.tensions.length > 0 && <div style={{ fontSize: 10.5, color: "#A32D2D" }}>tensions : {c.tensions.map((n) => avecRefs(`[C${n}]`)).reduce((acc, x, i) => [...acc, " ", <span key={i}>{x}</span>], [])}</div>}
+                          </div>))}</div>)}
+                        {a.contradictions.length > 0 && (<div style={{ marginBottom: 8 }}><div style={{ fontSize: 11.5, fontWeight: 600, marginBottom: 3 }}>Contradictions et tensions</div>
+                          {a.contradictions.map((c, k) => (<div key={k} style={{ margin: "4px 0", fontSize: 11.5, lineHeight: 1.45 }}>{c.ns.map((n) => { const x = par(n); return x && <div key={n} style={{ fontStyle: "italic", color: "#444" }}>« {x.citation} » <span style={{ fontStyle: "normal", color: "#777", fontSize: 10.5 }}>({x.titreNœud}, § {x.rang})</span></div>; })}<div>{c.note}</div></div>))}</div>)}
+                        {a.limites && (<div><div style={{ fontSize: 11.5, fontWeight: 600, marginBottom: 3 }}>Limites</div><div style={{ fontSize: 11.5, lineHeight: 1.5, color: "#555", whiteSpace: "pre-wrap" }}>{avecRefs(a.limites)}</div></div>)}
+                      </div>
+                    )}
+                  </div>);
+              })()}
+            </div>
             <div style={{ display: "flex", gap: 6, marginTop: 8, flexWrap: "wrap" }}>
               <button type="button" onClick={copier} style={bouton()}>{copie ? "✔ Copié" : "📋 Copier le relevé"}</button>
               <button type="button" onClick={télécharger} style={bouton()}>⬇ Télécharger (.md)</button>
