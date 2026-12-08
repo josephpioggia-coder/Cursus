@@ -292,3 +292,136 @@ export function versMarkdown({ titreProjet = "", question, termes, relevé, date
   }
   return L.join("\n");
 }
+
+// ─── 7. Lecture d'analyse (05/12/2026) : répondre à la question à partir des citations VÉRIFIÉES ─────────────────────
+// Le relevé classe et vérifie ; cette seconde étape LIT ces citations (et elles seules) pour répondre à la question posée :
+// rattachement à des courants théoriques, contradictions, et distinction entre intention explicite / position présente dans le texte /
+// interprétation du lecteur. L'IA ne peut citer qu'un numéro [Cn] : le CODE réaffiche la citation exacte et son repère. Le niveau
+// « explicite » est rétrogradé par le code si la citation n'est ni NOMMÉE ni dans la voix de l'auteur·ice.
+
+export const MAX_CITATIONS_ANALYSE = 260;
+
+/** Citations uniques du relevé, dans l'ordre du livre, numérotées 1… → [{ n, … }] */
+export function citationsDuRelevé(relevé) {
+  const vus = new Map();
+  for (const c of relevé?.parCatégorie || []) {
+    for (const i of c.items || []) {
+      const k = `${i.cle}|${i.citation}`;
+      if (!vus.has(k)) vus.set(k, { ...i, catégories: [...(i.catégories || [])] });
+    }
+  }
+  return [...vus.values()].sort((a, b) => (a.ordre ?? 0) - (b.ordre ?? 0)).map((i, k) => ({ ...i, n: k + 1 }));
+}
+
+export function devisAnalyse(liste) {
+  const car = liste.reduce((s, i) => s + i.citation.length + 120, 0);
+  const entrée = Math.round(car / CARACTERES_PAR_TOKEN) + 1100;
+  const sortie = Math.min(6500, 1500 + liste.length * 45);
+  const tokens = entrée + sortie;
+  return { citations: liste.length, tokens, analyses: Math.round((tokens / TOKENS_PAR_ANALYSE) * 10) / 10, tropLong: liste.length > MAX_CITATIONS_ANALYSE };
+}
+
+export const blocCitations = (liste) => liste.map((i) => `[C${i.n}] ${i.titreNœud}, page ≈ ${i.page}, § ${i.rang} | classé : ${i.catégories.join(" ; ")} | ${i.nature} | voix : ${i.voix} | « ${i.citation} »`).join("\n");
+
+export function construireConsigneAnalyse(question) {
+  return [
+    "Tu es un·e relecteur·ice critique. On te donne des CITATIONS EXACTES d'un livre, déjà relevées et vérifiées, chacune avec un numéro [Cn], son repère, sa nature (NOMMÉ = l'auteur·ice emploie le mot ; DÉDUIT = déduit d'une scène) et sa voix (AUTEUR, ou une autre voix : préface, citation d'un tiers, témoignage, personnage).",
+    `QUESTION DE L'AUTEUR·ICE (à traiter en entier, ses consignes comptent) :\n${question}`,
+    "Tu réponds UNIQUEMENT à partir de ces citations. Tu n'as pas lu le reste du livre : ne prétends pas le contraire, ne cite rien d'autre, n'invente aucune citation, aucune page. Pour référer à un passage, écris seulement son numéro, par exemple [C12] : le texte exact sera réaffiché par le logiciel.",
+    "Réponds avec ces sections, dans cet ordre, chacune introduite par sa ligne d'en-tête exacte :",
+    "[[PASSAGES]] — UNE ligne par citation utile à la question (pas obligatoirement toutes) : [Cn] | NIVEAU | AXE | COURANTS | SENS | commentaire en une phrase",
+    "  NIVEAU : EXPLICITE (l'auteur·ice le dit elle-même, en son nom) ; PRÉSENT (la position est objectivement dans le texte, sans que l'auteur·ice la déclare comme telle) ; INTERPRÉTATION (c'est TA lecture théorique, qui va au-delà de ce que dit le texte).",
+    "  AXE : l'axe de la question concerné (reprends ses libellés), ou « autre ».  COURANTS : les courants ou cadres théoriques auxquels cette proposition peut être rattachée, séparés par « ; », ou AUCUN.  SENS : SOUTIENT, CONTESTE ou NUANCE la qualification ou la thèse que pose la question.",
+    "[[COURANTS]] — UNE ligne par courant théorique pertinent : Nom du courant | rattachements : C1, C4 | tensions : C7 | commentaire (ce qui s'y rattache, ce qui y résiste). « rattachements » et « tensions » ne contiennent que des numéros de citations.",
+    "[[CONTRADICTIONS]] — UNE ligne par tension réelle, entre deux passages ou entre un passage et un courant : [Cn] [Cm] | explication. Aucune ligne si tu n'en vois pas.",
+    "[[SYNTHESE]] — une réponse développée à la question, en paragraphes, qui distingue systématiquement ce que l'auteur·ice déclare, ce que le texte présente, et ta lecture. Chaque affirmation s'appuie sur des numéros [Cn]. Ne présuppose pas la qualification posée par la question : examine-la, argumente pour et contre.",
+    "[[LIMITES]] — ce que ces citations ne permettent PAS de conclure (passages non relevés, voix des tiers, citations déduites…), en quelques lignes.",
+    "Règles de fond : une citation dont la voix n'est pas l'auteur·ice (préface, tiers, témoignage, personnage) ne prouve pas la position de l'auteur·ice. Ne range pas un passage dans un courant si le texte ne le justifie pas : dis AUCUN. Ne psychologise pas l'auteur·ice. Les courants théoriques sont des grilles de lecture : présente tes rattachements comme tels, avec nuance, et mentionne que plusieurs lectures sont possibles quand c'est le cas.",
+    "Le livre peut évoquer des violences, y compris sexuelles : traite-les avec sobriété.",
+  ].join("\n");
+}
+
+const numéros = (s, max) => [...new Set([...String(s || "").matchAll(/C?(\d{1,4})/gi)].map((m) => parseInt(m[1], 10)).filter((n) => n >= 1 && n <= max))];
+
+/** Réponse de l'IA → structure. Les numéros inconnus sont ignorés ; EXPLICITE est rétrogradé sans citation NOMMÉE de la voix de l'auteur·ice. */
+export function analyserAnalyse(texte, liste) {
+  const max = liste.length;
+  const par = new Map(liste.map((i) => [i.n, i]));
+  const sections = {};
+  let courante = null;
+  for (const ligne of String(texte || "").split("\n")) {
+    const h = ligne.match(/^\s*(?:#+\s*)?\[\[\s*([A-ZÉÈ]+)\s*\]\]\s*(?:[—:-]\s*)?(.*)$/i);
+    if (h) { courante = h[1].toUpperCase().normalize("NFD").replace(/[̀-ͯ]/g, ""); sections[courante] = sections[courante] || []; if (h[2].trim()) sections[courante].push(h[2]); continue; }
+    if (courante) sections[courante].push(ligne);
+  }
+  const lignes = (k) => (sections[k] || []).map((l) => l.trim()).filter(Boolean);
+  let rétrogradés = 0;
+  const passages = [];
+  for (const l of lignes("PASSAGES")) {
+    const m = l.replace(/^[-•*]\s*/, "").match(/^\[?C(\d{1,4})\]?\s*\|(.*)$/i);
+    if (!m) continue;
+    const n = parseInt(m[1], 10); const cit = par.get(n); if (!cit) continue;
+    const p = m[2].split("|").map((x) => x.trim());
+    if (p.length < 4) continue;
+    let niveau = /^expl/i.test(p[0]) ? "EXPLICITE" : /^interp/i.test(p[0]) ? "INTERPRÉTATION" : "PRÉSENT";
+    if (niveau === "EXPLICITE" && !(cit.nature === "NOMMÉ" && cit.voix === "AUTEUR")) { niveau = "PRÉSENT"; rétrogradés += 1; }
+    const sens = /^sout/i.test(p[3]) ? "SOUTIENT" : /^cont/i.test(p[3]) ? "CONTESTE" : "NUANCE";
+    const courants = /^aucun/i.test(p[2]) ? [] : p[2].split(/\s*;\s*/).filter(Boolean);
+    passages.push({ n, niveau, axe: p[1], courants, sens, note: p.slice(4).join(" | ") });
+  }
+  const courants = [];
+  for (const l of lignes("COURANTS")) {
+    const p = l.replace(/^[-•*]\s*/, "").split("|").map((x) => x.trim());
+    if (p.length < 2) continue;
+    const trouve = (re) => { const x = p.find((q) => re.test(q)); return x ? numéros(x.replace(re, ""), max) : []; };
+    courants.push({ nom: p[0], rattachements: trouve(/^rattachements?\s*:/i), tensions: trouve(/^tensions?\s*:/i), note: p.filter((q, k) => k > 0 && !/^(rattachements?|tensions?)\s*:/i.test(q)).join(" | ") });
+  }
+  const contradictions = [];
+  for (const l of lignes("CONTRADICTIONS")) {
+    const [a, ...r] = l.replace(/^[-•*]\s*/, "").split("|");
+    const ns = numéros(a, max); if (!ns.length) continue;
+    contradictions.push({ ns, note: r.join("|").trim() });
+  }
+  const synthèse = (sections.SYNTHESE || []).join("\n").trim();
+  const limites = (sections.LIMITES || []).join("\n").trim();
+  return { passages, courants, contradictions, synthèse, limites, rétrogradés };
+}
+
+/** @param appel (système, utilisateur, maxTokens, signal) → { texte, tronque } */
+export async function lancerAnalyse({ question, relevé, appel, signal, detecterRefus = () => false }) {
+  const liste = citationsDuRelevé(relevé);
+  if (!liste.length) throw new Error("Le relevé ne contient aucune citation à analyser.");
+  if (liste.length > MAX_CITATIONS_ANALYSE) throw new Error(`Trop de citations (${liste.length}) pour une seule lecture : resserrez les mots à chercher (maximum ${MAX_CITATIONS_ANALYSE}).`);
+  const r = await appel(construireConsigneAnalyse(question), blocCitations(liste), 7000, signal);
+  if (detecterRefus(r.texte)) throw new Error("L'IA a décliné de traiter cette analyse.");
+  const a = analyserAnalyse(r.texte, liste);
+  if (!a.synthèse && !a.passages.length) throw new Error("La réponse de l'IA n'a pas pu être lue : relancez l'analyse.");
+  return { ...a, tronquée: !!r.tronque, citations: liste.length, date: new Date().toISOString() };
+}
+
+/** Texte contenant des [Cn] → le même texte avec le repère (Titre, page ≈ p, § r) ; sert au Markdown. */
+export function développerRefs(texte, liste) {
+  const par = new Map(liste.map((i) => [i.n, i]));
+  return String(texte || "").replace(/\[?\bC(\d{1,4})\b\]?/g, (tout, n) => { const c = par.get(parseInt(n, 10)); return c ? `(${c.titreNœud}, page ≈ ${c.page}, § ${c.rang})` : tout; });
+}
+
+export function analyseVersMarkdown(analyse, liste) {
+  const par = new Map(liste.map((i) => [i.n, i]));
+  const L = ["\n\n# Lecture d'analyse", "*Lecture faite à partir des seules citations du relevé (vérifiées mot pour mot). Les rattachements théoriques sont des lectures, pas des faits.*"];
+  if (analyse.synthèse) L.push("\n## Réponse à la question", développerRefs(analyse.synthèse, liste));
+  const nom = { EXPLICITE: "Intention explicite (dite par l'auteur·ice)", PRÉSENT: "Position présente dans le texte", INTERPRÉTATION: "Interprétation du lecteur" };
+  for (const niv of ["EXPLICITE", "PRÉSENT", "INTERPRÉTATION"]) {
+    const l = analyse.passages.filter((p) => p.niveau === niv);
+    if (!l.length) continue;
+    L.push(`\n## ${nom[niv]} — ${l.length}`);
+    for (const p of l) { const c = par.get(p.n); L.push(`- **${p.axe}** — ${p.sens.toLowerCase()}${p.courants.length ? ` — courants : ${p.courants.join(", ")}` : ""} — ${c.titreNœud}, page ≈ ${c.page}, § ${c.rang}${c.voix !== "AUTEUR" ? ` (voix : ${c.voix})` : ""} : « ${c.citation} »${p.note ? `\n  - ${p.note}` : ""}`); }
+  }
+  if (analyse.courants.length) {
+    L.push("\n## Courants théoriques");
+    for (const c of analyse.courants) L.push(`- **${c.nom}** — ${c.note}${c.rattachements.length ? `\n  - rattachements : ${c.rattachements.map((n) => { const x = par.get(n); return `${x.titreNœud} p. ≈ ${x.page} § ${x.rang}`; }).join(" ; ")}` : ""}${c.tensions.length ? `\n  - tensions : ${c.tensions.map((n) => { const x = par.get(n); return `${x.titreNœud} p. ≈ ${x.page} § ${x.rang}`; }).join(" ; ")}` : ""}`);
+  }
+  if (analyse.contradictions.length) { L.push("\n## Contradictions et tensions"); for (const c of analyse.contradictions) L.push(`- ${c.ns.map((n) => { const x = par.get(n); return `« ${x.citation} » (${x.titreNœud}, § ${x.rang})`; }).join(" ↔ ")} : ${c.note}`); }
+  if (analyse.limites) L.push("\n## Limites", analyse.limites);
+  if (analyse.tronquée) L.push("\n*La réponse de l'IA a été coupée : relancez l'analyse.*");
+  return L.join("\n");
+}
